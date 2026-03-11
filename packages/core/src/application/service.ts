@@ -1,0 +1,397 @@
+import { evaluateV01Decision } from "../domain/decision";
+import type {
+  AnalyzeResult,
+  AssetId,
+  ConfidenceLevel,
+  MetricName,
+  MetricSnapshot,
+  MetricsResult,
+  ProvidersCheckResult,
+  QueryOptions,
+  SingleMetricResult
+} from "../domain/types";
+import type { CacheStore } from "../infrastructure/cache/fileCache";
+import type { MvrvProvider, PriceAthProvider, ProviderMetricPoint } from "../infrastructure/providers/types";
+
+export interface FreshnessPolicy {
+  priceHours: number;
+  athHours: number;
+  mvrvHours: number;
+  mvrvMaxHours: number;
+}
+
+export interface CryptoCoreServiceDeps {
+  cache: CacheStore;
+  priceAthProvider: PriceAthProvider;
+  mvrvProvider: MvrvProvider;
+  now?: () => Date;
+  freshness?: FreshnessPolicy;
+}
+
+interface BaseMetricsResult {
+  timestamp: string;
+  price: MetricSnapshot;
+  ath: MetricSnapshot;
+  drawdown: MetricSnapshot;
+  mvrv?: MetricSnapshot;
+  staleDataWarnings: string[];
+}
+
+const DEFAULT_FRESHNESS: FreshnessPolicy = {
+  priceHours: 1,
+  athHours: 24 * 7,
+  mvrvHours: 72,
+  mvrvMaxHours: 24 * 7
+};
+
+function assertSupportedAsset(asset: string): asserts asset is AssetId {
+  if (asset !== "BTC") {
+    throw new Error(`Asset ${asset} is not supported in MVP0.1`);
+  }
+}
+
+function freshnessHours(now: Date, effectiveAt: string): number {
+  const value = (now.getTime() - new Date(effectiveAt).getTime()) / (1000 * 60 * 60);
+  if (Number.isNaN(value) || value < 0) {
+    return 0;
+  }
+
+  return value;
+}
+
+function downgrade(level: ConfidenceLevel): ConfidenceLevel {
+  if (level === "high") {
+    return "medium";
+  }
+
+  return "low";
+}
+
+function minConfidence(left: ConfidenceLevel, right: ConfidenceLevel): ConfidenceLevel {
+  const rank = { high: 0, medium: 1, low: 2 } as const;
+  return rank[left] > rank[right] ? left : right;
+}
+
+export class CryptoCoreService {
+  private readonly now: () => Date;
+  private readonly freshness: FreshnessPolicy;
+
+  constructor(private readonly deps: CryptoCoreServiceDeps) {
+    this.now = deps.now ?? (() => new Date());
+    this.freshness = deps.freshness ?? DEFAULT_FRESHNESS;
+  }
+
+  async analyze(asset: AssetId, options: QueryOptions = {}): Promise<AnalyzeResult> {
+    const metricsResult = await this.getBaseMetrics(asset, options);
+
+    const decision = evaluateV01Decision({
+      asset,
+      timestamp: metricsResult.timestamp,
+      metrics: {
+        price: metricsResult.price,
+        ath: metricsResult.ath,
+        drawdown: metricsResult.drawdown,
+        mvrv: metricsResult.mvrv
+      },
+      staleDataWarnings: metricsResult.staleDataWarnings
+    });
+
+    const metrics = [metricsResult.price, metricsResult.ath, metricsResult.drawdown];
+    if (metricsResult.mvrv) {
+      metrics.push(metricsResult.mvrv);
+    }
+
+    return {
+      asset,
+      timestamp: metricsResult.timestamp,
+      ...decision,
+      metrics
+    };
+  }
+
+  async getMetrics(asset: AssetId, options: QueryOptions = {}): Promise<MetricsResult> {
+    const result = await this.getBaseMetrics(asset, options);
+    const metrics = [result.price, result.ath, result.drawdown];
+
+    if (result.mvrv) {
+      metrics.push(result.mvrv);
+    }
+
+    return {
+      asset,
+      timestamp: result.timestamp,
+      metrics,
+      staleDataWarnings: result.staleDataWarnings
+    };
+  }
+
+  async getMetric(asset: AssetId, metricName: MetricName, options: QueryOptions = {}): Promise<SingleMetricResult> {
+    const supported = new Set<MetricName>(["price", "ath", "drawdown", "mvrv"]);
+
+    if (!supported.has(metricName)) {
+      throw new Error(`Metric ${metricName} is not supported in MVP0.1`);
+    }
+
+    const result = await this.getMetrics(asset, options);
+    const target = result.metrics.find((item) => item.metric === metricName);
+
+    if (!target) {
+      throw new Error(`Metric ${metricName} is currently unavailable`);
+    }
+
+    return {
+      asset,
+      timestamp: result.timestamp,
+      metric: target,
+      staleDataWarnings: result.staleDataWarnings
+    };
+  }
+
+  async providersCheck(): Promise<ProvidersCheckResult> {
+    const [priceHealth, mvrvHealth] = await Promise.all([
+      this.deps.priceAthProvider.checkHealth(),
+      this.deps.mvrvProvider.checkHealth()
+    ]);
+
+    return {
+      timestamp: this.now().toISOString(),
+      checks: [priceHealth, mvrvHealth]
+    };
+  }
+
+  private async getBaseMetrics(asset: AssetId, options: QueryOptions): Promise<BaseMetricsResult> {
+    assertSupportedAsset(asset);
+
+    const nowDate = this.now();
+    const timestamp = nowDate.toISOString();
+    const staleDataWarnings = new Set<string>();
+
+    const priceAth = await this.loadPriceAth(asset, nowDate, staleDataWarnings, options);
+    const mvrv = await this.loadMvrv(asset, nowDate, staleDataWarnings, options);
+
+    const drawdown = this.buildDrawdown(asset, timestamp, priceAth.price, priceAth.ath);
+    this.recordMetricWarnings(drawdown, staleDataWarnings);
+
+    return {
+      timestamp,
+      price: priceAth.price,
+      ath: priceAth.ath,
+      drawdown,
+      mvrv,
+      staleDataWarnings: [...staleDataWarnings]
+    };
+  }
+
+  private async loadPriceAth(
+    asset: AssetId,
+    nowDate: Date,
+    warnings: Set<string>,
+    options: QueryOptions
+  ): Promise<{ price: MetricSnapshot; ath: MetricSnapshot }> {
+    const cacheKey = `${asset.toLowerCase()}:coingecko:price-ath`;
+
+    try {
+      const payload = await this.deps.priceAthProvider.fetchPriceAth(asset);
+      await this.deps.cache.write(cacheKey, payload);
+
+      const price = this.toMetricSnapshot({
+        asset,
+        metric: "price",
+        point: payload.price,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.priceHours,
+        maxFreshnessHours: undefined,
+        fromCache: false,
+        nowDate
+      });
+      const ath = this.toMetricSnapshot({
+        asset,
+        metric: "ath",
+        point: payload.ath,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.athHours,
+        maxFreshnessHours: undefined,
+        fromCache: false,
+        nowDate
+      });
+
+      this.recordMetricWarnings(price, warnings);
+      this.recordMetricWarnings(ath, warnings);
+
+      return { price, ath };
+    } catch (error) {
+      if (options.forceRefresh) {
+        throw new Error(`Price/ATH unavailable under forceRefresh mode: ${String(error)}`);
+      }
+
+      const cached = await this.deps.cache.read<{
+        price: ProviderMetricPoint;
+        ath: ProviderMetricPoint;
+      }>(cacheKey);
+
+      if (!cached) {
+        throw new Error("Price/ATH unavailable and no cache is available");
+      }
+
+      warnings.add("Price/ATH provider failed, using cache fallback.");
+
+      const price = this.toMetricSnapshot({
+        asset,
+        metric: "price",
+        point: cached.value.price,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.priceHours,
+        maxFreshnessHours: undefined,
+        fromCache: true,
+        nowDate
+      });
+      const ath = this.toMetricSnapshot({
+        asset,
+        metric: "ath",
+        point: cached.value.ath,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.athHours,
+        maxFreshnessHours: undefined,
+        fromCache: true,
+        nowDate
+      });
+
+      this.recordMetricWarnings(price, warnings);
+      this.recordMetricWarnings(ath, warnings);
+
+      return { price, ath };
+    }
+  }
+
+  private async loadMvrv(
+    asset: AssetId,
+    nowDate: Date,
+    warnings: Set<string>,
+    options: QueryOptions
+  ): Promise<MetricSnapshot | undefined> {
+    const cacheKey = `${asset.toLowerCase()}:bgeometrics:mvrv`;
+
+    try {
+      const payload = await this.deps.mvrvProvider.fetchMvrv(asset);
+      await this.deps.cache.write(cacheKey, payload);
+
+      const metric = this.toMetricSnapshot({
+        asset,
+        metric: "mvrv",
+        point: payload,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.mvrvHours,
+        maxFreshnessHours: this.freshness.mvrvMaxHours,
+        fromCache: false,
+        nowDate
+      });
+
+      this.recordMetricWarnings(metric, warnings);
+      return metric;
+    } catch {
+      if (options.forceRefresh) {
+        warnings.add("MVRV unavailable under forceRefresh mode.");
+        return undefined;
+      }
+
+      const cached = await this.deps.cache.read<ProviderMetricPoint>(cacheKey);
+      if (!cached) {
+        warnings.add("MVRV unavailable and no cache is available.");
+        return undefined;
+      }
+
+      warnings.add("MVRV provider failed, using cache fallback.");
+
+      const metric = this.toMetricSnapshot({
+        asset,
+        metric: "mvrv",
+        point: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.mvrvHours,
+        maxFreshnessHours: this.freshness.mvrvMaxHours,
+        fromCache: true,
+        nowDate
+      });
+
+      this.recordMetricWarnings(metric, warnings);
+      return metric;
+    }
+  }
+
+  private buildDrawdown(
+    asset: AssetId,
+    timestamp: string,
+    price: MetricSnapshot,
+    ath: MetricSnapshot
+  ): MetricSnapshot {
+    const value = ath.value === 0 ? 0 : ((price.value - ath.value) / ath.value) * 100;
+
+    return {
+      metric: "drawdown",
+      asset,
+      value,
+      source: "derived:coingecko",
+      fetchedAt: timestamp,
+      effectiveAt: price.effectiveAt,
+      freshnessHours: Math.max(price.freshnessHours, ath.freshnessHours),
+      stale: price.stale || ath.stale,
+      confidence: minConfidence(price.confidence, ath.confidence),
+      fromCache: price.fromCache || ath.fromCache
+    };
+  }
+
+  private toMetricSnapshot(args: {
+    asset: AssetId;
+    metric: MetricName;
+    point: ProviderMetricPoint;
+    fetchedAt: string;
+    staleThresholdHours: number;
+    maxFreshnessHours?: number;
+    fromCache: boolean;
+    nowDate: Date;
+  }): MetricSnapshot {
+    const metricFreshness = freshnessHours(args.nowDate, args.point.effectiveAt);
+    const stale = metricFreshness > args.staleThresholdHours;
+    const olderThanMax =
+      typeof args.maxFreshnessHours === "number" && metricFreshness > args.maxFreshnessHours;
+
+    let confidence: ConfidenceLevel = "high";
+
+    if (stale || args.fromCache) {
+      confidence = "medium";
+    }
+
+    if ((stale && args.fromCache) || olderThanMax) {
+      confidence = "low";
+    }
+
+    return {
+      metric: args.metric,
+      asset: args.asset,
+      value: args.point.value,
+      source: args.point.source,
+      fetchedAt: args.fetchedAt,
+      effectiveAt: args.point.effectiveAt,
+      freshnessHours: metricFreshness,
+      stale,
+      confidence,
+      fromCache: args.fromCache
+    };
+  }
+
+  private recordMetricWarnings(metric: MetricSnapshot, warnings: Set<string>): void {
+    const metricName = metric.metric.toUpperCase();
+
+    if (metric.fromCache) {
+      warnings.add(`${metricName} is served from cache.`);
+    }
+
+    if (metric.stale) {
+      warnings.add(`${metricName} is stale (${metric.freshnessHours.toFixed(1)}h old).`);
+    }
+
+    if (metric.metric === "mvrv" && metric.freshnessHours > this.freshness.mvrvMaxHours) {
+      warnings.add("MVRV is older than 7 days and should not drive strong conclusions.");
+    }
+  }
+}

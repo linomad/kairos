@@ -15,15 +15,30 @@
 
 ## 当前阶段
 
-目前处于 **规划与规格设计阶段**，尚未开始正式编码实现。
+当前已完成 **MVP0.1 第一版实现**（monorepo workspace）：
+
+- `apps/cli`：CLI shell
+- `packages/core`：领域模型、provider、规则引擎
+- 已支持命令：`analyze`、`metrics`、`metric`、`providers check`
 
 ## 目录结构
 
+- `apps/cli/`：命令行入口与输出渲染
+- `packages/core/`：核心领域逻辑、provider、缓存、用例编排
+- `apps/api/`：未来 API 壳预留
+- `apps/web/`：未来 Web 壳预留
+- `research/py/`：未来 Python 研究副栈预留
 - `docs/`：规划、架构、路线图
 - `specs/`：指标定义、评分规则、CLI 规格
-- `research/`：外部文章、数据源、指标研究笔记
-- `src/`：后续源码
-- `data/`：本地缓存/样例数据
+
+## 本地运行
+
+```bash
+pnpm install
+pnpm -r test
+pnpm --filter @crypto/cli dev analyze --asset BTC --json
+pnpm --filter @crypto/cli dev providers check --json
+```
 
 ## 项目定位
 

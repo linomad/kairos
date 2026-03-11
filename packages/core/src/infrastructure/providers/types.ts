@@ -1,0 +1,24 @@
+import type { AssetId, ProviderHealth } from "../../domain/types";
+
+export interface ProviderMetricPoint {
+  value: number;
+  effectiveAt: string;
+  source: string;
+}
+
+export interface PriceAthPayload {
+  price: ProviderMetricPoint;
+  ath: ProviderMetricPoint;
+}
+
+export interface PriceAthProvider {
+  name: string;
+  fetchPriceAth(asset: AssetId): Promise<PriceAthPayload>;
+  checkHealth(): Promise<ProviderHealth>;
+}
+
+export interface MvrvProvider {
+  name: string;
+  fetchMvrv(asset: AssetId): Promise<ProviderMetricPoint>;
+  checkHealth(): Promise<ProviderHealth>;
+}
