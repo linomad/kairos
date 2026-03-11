@@ -102,8 +102,8 @@ pnpm --filter @crypto/cli dev providers check --json
 
 ## 下一步
 
-1. 固定核心三指标的数据定义与来源
-2. 为 v0.1 先选择第一个最优先落地指标
-3. 确定背景指标的最小实现范围
-4. 确定 CLI 子命令设计
-5. 再进入工程初始化与编码
+1. 推进 **v0.2**：接入 Puell Multiple，形成“估值 + 矿工周期”双核心证据
+2. 增强 provider 策略：引入 MVRV/Puell 多源链路（主源 + 备源）与更细粒度健康状态
+3. 补齐 `providers check --probe` 主动探测模式，默认保持低请求频率
+4. 新增阈值回测与校准流程，为 v0.3 的 NUPL 接入做准备
+5. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用

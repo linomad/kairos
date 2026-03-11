@@ -1,52 +1,42 @@
-# 下一步建议
+# 下一步建议（更新于 2026-03-12）
 
-## 当前已确认
+## 当前进度
 
-1. 项目定位是 **Crypto 分析 CLI**，不是单一 BTC 底部工具
-2. 第一阶段聚焦 BTC，但架构要支持未来扩展
-3. 核心三指标正式确定为：
-   - MVRV
-   - Puell Multiple
-   - NUPL
-4. Price / ATH / Drawdown 属于背景指标
-5. Fear & Greed 等属于辅助指标
-6. 版本路线采用渐进式落地：v0.1 / v0.2 / v0.3
+1. 已完成 `MVP0.1` monorepo 落地（`apps/cli + packages/core`）
+2. 已实现命令：
+   - `analyze`
+   - `metrics`
+   - `metric <name>`
+   - `providers check`
+3. 已接入真实数据源：
+   - CoinGecko（Price / ATH）
+   - BGeometrics（MVRV）
+4. 已完成测试基线：
+   - core 单元 + 集成
+   - CLI 冒烟
+5. 已完成 MVRV 优化：
+   - cache-first（默认 24h）
+   - 429 cooldown（默认 2h，避免重复打远端）
 
-## 各版本重点
+## 当前已知限制
 
-### v0.1
-- MVRV
-- Price / ATH / Drawdown
+1. 免费版 BGeometrics 配额严格，仍可能出现 429
+2. 核心三指标当前仅 MVRV 实装，Puell / NUPL 尚未进入运行链路
+3. 当前仅支持 BTC 资产
 
-### v0.2
-- Puell Multiple
+## v0.2 目标（建议）
 
-### v0.3
-- NUPL
+1. 接入 Puell Multiple（核心第二指标）
+2. 完成双核心决策规则（MVRV + Puell）
+3. provider 多源能力：
+   - 主源失败时切备源
+   - `providers check` 输出更细状态（up/degraded/down）
+4. 规则验证：
+   - 关键阈值回测
+   - 决策强度与证据匹配校准
 
-## 紧接着要做的事
+## 执行顺序（建议）
 
-### Step 1: 工程初始化
-- 初始化 TypeScript CLI 工程
-- 建立目录结构
-- 建立 config / cache / types / providers / metrics / reporting
-
-### Step 2: 先跑通 v0.1
-- 接入 Price / ATH / Drawdown
-- 接入 MVRV
-- 实现 analyze / metrics / metric
-
-### Step 3: 保守版规则落地
-- 实现 v0.1 的 marketPosition / buyBias / holdBias
-- 严格限制结论强度
-
-### Step 4: 为 v0.2 / v0.3 预留扩展位
-- 预留 Puell / NUPL provider 接口
-- 预留阈值与评分模块接口
-
-## 我建议下一轮直接进入
-
-1. 初始化工程脚手架
-2. 落基础命令
-3. 用 mock + 接口骨架先把程序跑起来
-4. 再逐步接真实 provider
+1. 先补 Puell provider 与映射测试
+2. 再落双核心决策逻辑与边界测试
+3. 最后优化 provider 健康检查与文档/示例输出
