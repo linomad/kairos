@@ -16,6 +16,7 @@ import type { MvrvProvider, PriceAthProvider, ProviderMetricPoint } from "../inf
 export interface FreshnessPolicy {
   priceHours: number;
   athHours: number;
+  mvrvCacheFirstHours: number;
   mvrvHours: number;
   mvrvMaxHours: number;
 }
@@ -40,9 +41,20 @@ interface BaseMetricsResult {
 const DEFAULT_FRESHNESS: FreshnessPolicy = {
   priceHours: 1,
   athHours: 24 * 7,
+  mvrvCacheFirstHours: 24,
   mvrvHours: 72,
   mvrvMaxHours: 24 * 7
 };
+
+interface MvrvRetryState {
+  nextRetryAt?: string;
+  lastFailureReason?: string;
+}
+
+function isRateLimitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return message.includes("429") || message.includes("rate limit");
+}
 
 function assertSupportedAsset(asset: string): asserts asset is AssetId {
   if (asset !== "BTC") {
@@ -202,6 +214,7 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.priceHours,
         maxFreshnessHours: undefined,
         fromCache: false,
+        cachePenalty: false,
         nowDate
       });
       const ath = this.toMetricSnapshot({
@@ -212,6 +225,7 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.athHours,
         maxFreshnessHours: undefined,
         fromCache: false,
+        cachePenalty: false,
         nowDate
       });
 
@@ -243,6 +257,7 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.priceHours,
         maxFreshnessHours: undefined,
         fromCache: true,
+        cachePenalty: true,
         nowDate
       });
       const ath = this.toMetricSnapshot({
@@ -253,6 +268,7 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.athHours,
         maxFreshnessHours: undefined,
         fromCache: true,
+        cachePenalty: true,
         nowDate
       });
 
@@ -270,10 +286,69 @@ export class CryptoCoreService {
     options: QueryOptions
   ): Promise<MetricSnapshot | undefined> {
     const cacheKey = `${asset.toLowerCase()}:bgeometrics:mvrv`;
+    const stateKey = `${asset.toLowerCase()}:bgeometrics:mvrv:state`;
+    const cached = options.forceRefresh ? null : await this.deps.cache.read<ProviderMetricPoint>(cacheKey);
+    const cachedAgeHours = cached
+      ? freshnessHours(nowDate, cached.cachedAt)
+      : Number.POSITIVE_INFINITY;
+
+    if (
+      cached &&
+      !options.forceRefresh &&
+      cachedAgeHours <= this.freshness.mvrvCacheFirstHours
+    ) {
+      return this.toMetricSnapshot({
+        asset,
+        metric: "mvrv",
+        point: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.mvrvHours,
+        maxFreshnessHours: this.freshness.mvrvMaxHours,
+        fromCache: true,
+        cachePenalty: false,
+        nowDate
+      });
+    }
+
+    const retryState = options.forceRefresh
+      ? null
+      : await this.deps.cache.read<MvrvRetryState>(stateKey);
+
+    if (
+      retryState?.value.nextRetryAt &&
+      !options.forceRefresh &&
+      new Date(retryState.value.nextRetryAt).getTime() > nowDate.getTime()
+    ) {
+      if (cached) {
+        warnings.add(
+          `MVRV remote fetch is in cooldown until ${retryState.value.nextRetryAt}, using cache.`
+        );
+
+        const cachedMetric = this.toMetricSnapshot({
+          asset,
+          metric: "mvrv",
+          point: cached.value,
+          fetchedAt: nowDate.toISOString(),
+          staleThresholdHours: this.freshness.mvrvHours,
+          maxFreshnessHours: this.freshness.mvrvMaxHours,
+          fromCache: true,
+          cachePenalty: true,
+          nowDate
+        });
+        this.recordMetricWarnings(cachedMetric, warnings);
+        return cachedMetric;
+      }
+
+      warnings.add(
+        `MVRV remote fetch is in cooldown until ${retryState.value.nextRetryAt}, and no cache is available.`
+      );
+      return undefined;
+    }
 
     try {
       const payload = await this.deps.mvrvProvider.fetchMvrv(asset);
       await this.deps.cache.write(cacheKey, payload);
+      await this.deps.cache.write<MvrvRetryState>(stateKey, {});
 
       const metric = this.toMetricSnapshot({
         asset,
@@ -283,18 +358,26 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.mvrvHours,
         maxFreshnessHours: this.freshness.mvrvMaxHours,
         fromCache: false,
+        cachePenalty: false,
         nowDate
       });
 
       this.recordMetricWarnings(metric, warnings);
       return metric;
-    } catch {
+    } catch (error) {
+      if (isRateLimitError(error)) {
+        const nextRetryAt = new Date(nowDate.getTime() + 2 * 60 * 60 * 1000).toISOString();
+        await this.deps.cache.write<MvrvRetryState>(stateKey, {
+          nextRetryAt,
+          lastFailureReason: error instanceof Error ? error.message : String(error)
+        });
+      }
+
       if (options.forceRefresh) {
         warnings.add("MVRV unavailable under forceRefresh mode.");
         return undefined;
       }
 
-      const cached = await this.deps.cache.read<ProviderMetricPoint>(cacheKey);
       if (!cached) {
         warnings.add("MVRV unavailable and no cache is available.");
         return undefined;
@@ -310,6 +393,7 @@ export class CryptoCoreService {
         staleThresholdHours: this.freshness.mvrvHours,
         maxFreshnessHours: this.freshness.mvrvMaxHours,
         fromCache: true,
+        cachePenalty: true,
         nowDate
       });
 
@@ -348,6 +432,7 @@ export class CryptoCoreService {
     staleThresholdHours: number;
     maxFreshnessHours?: number;
     fromCache: boolean;
+    cachePenalty: boolean;
     nowDate: Date;
   }): MetricSnapshot {
     const metricFreshness = freshnessHours(args.nowDate, args.point.effectiveAt);
@@ -357,11 +442,11 @@ export class CryptoCoreService {
 
     let confidence: ConfidenceLevel = "high";
 
-    if (stale || args.fromCache) {
+    if (stale || (args.fromCache && args.cachePenalty)) {
       confidence = "medium";
     }
 
-    if ((stale && args.fromCache) || olderThanMax) {
+    if ((stale && args.fromCache && args.cachePenalty) || olderThanMax) {
       confidence = "low";
     }
 
@@ -382,7 +467,7 @@ export class CryptoCoreService {
   private recordMetricWarnings(metric: MetricSnapshot, warnings: Set<string>): void {
     const metricName = metric.metric.toUpperCase();
 
-    if (metric.fromCache) {
+    if (metric.fromCache && metric.confidence !== "high") {
       warnings.add(`${metricName} is served from cache.`);
     }
 

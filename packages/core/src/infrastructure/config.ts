@@ -13,6 +13,7 @@ const ConfigSchema = z.object({
     bgeometricsBaseUrl: z.string().url()
   }),
   freshness: z.object({
+    mvrvCacheFirstHours: z.number().positive(),
     priceHours: z.number().positive(),
     athHours: z.number().positive(),
     mvrvHours: z.number().positive(),
@@ -36,6 +37,7 @@ const FileConfigSchema = z
       .object({
         priceHours: z.number().positive().optional(),
         athHours: z.number().positive().optional(),
+        mvrvCacheFirstHours: z.number().positive().optional(),
         mvrvHours: z.number().positive().optional(),
         mvrvMaxHours: z.number().positive().optional()
       })
@@ -88,6 +90,9 @@ export function loadConfig(): AppConfig {
     freshness: {
       priceHours: Number(process.env.CRYPTO_CLI_PRICE_FRESH_HOURS ?? fileConfig.freshness?.priceHours ?? 1),
       athHours: Number(process.env.CRYPTO_CLI_ATH_FRESH_HOURS ?? fileConfig.freshness?.athHours ?? 24 * 7),
+      mvrvCacheFirstHours: Number(
+        process.env.CRYPTO_CLI_MVRV_CACHE_FIRST_HOURS ?? fileConfig.freshness?.mvrvCacheFirstHours ?? 24
+      ),
       mvrvHours: Number(process.env.CRYPTO_CLI_MVRV_FRESH_HOURS ?? fileConfig.freshness?.mvrvHours ?? 72),
       mvrvMaxHours: Number(process.env.CRYPTO_CLI_MVRV_MAX_HOURS ?? fileConfig.freshness?.mvrvMaxHours ?? 24 * 7)
     }

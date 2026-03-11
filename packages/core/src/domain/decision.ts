@@ -103,10 +103,11 @@ export function evaluateV01Decision(input: DecisionInput): DecisionOutput {
     addSignal(contradictingSignals, "mvrv", "MVRV 数据不可用，无法形成完整核心证据。", "warning");
   } else {
     const stableMvrvValue = mvrv.value;
+    const cachePenalty = mvrv.fromCache && mvrv.confidence !== "high";
 
-    if (mvrv.stale || mvrv.fromCache) {
+    if (mvrv.stale || cachePenalty) {
       confidence = downgradeConfidence(confidence);
-      addSignal(contradictingSignals, "mvrv", "MVRV 数据存在延迟或缓存降级。", "warning");
+      addSignal(contradictingSignals, "mvrv", "MVRV 数据存在延迟或回退缓存降级。", "warning");
     }
 
     if (mvrv.freshnessHours > 24 * 7) {

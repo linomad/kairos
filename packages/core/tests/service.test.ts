@@ -30,7 +30,7 @@ function createPriceAthProvider(): PriceAthProvider {
     async fetchPriceAth() {
       return {
         price: { value: 70000, effectiveAt: "2026-03-11T00:00:00.000Z", source: "coingecko" },
-        ath: { value: 120000, effectiveAt: "2025-10-06T18:57:42.558Z", source: "coingecko" }
+        ath: { value: 120000, effectiveAt: "2026-03-11T00:00:00.000Z", source: "coingecko" }
       };
     },
     async checkHealth() {
@@ -140,5 +140,69 @@ describe("CryptoCoreService", () => {
 
     expect(result.metrics.some((item) => item.metric === "price" && item.fromCache)).toBe(true);
     expect(result.staleDataWarnings.some((warning) => warning.includes("cache"))).toBe(true);
+  });
+
+  it("uses fresh mvrv cache first without calling provider", async () => {
+    const cacheDir = await makeTempDir();
+    const cache = new FileCacheStore(cacheDir);
+
+    const warmupService = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: createMvrvProvider(),
+      now: () => new Date("2026-03-11T00:00:00.000Z")
+    });
+
+    await warmupService.analyze("BTC");
+
+    let called = 0;
+    const shouldNotBeCalledProvider: MvrvProvider = {
+      ...createMvrvProvider(),
+      async fetchMvrv() {
+        called += 1;
+        throw new Error("should not be called under cache-first");
+      }
+    };
+
+    const service = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: shouldNotBeCalledProvider,
+      now: () => new Date("2026-03-11T00:30:00.000Z")
+    });
+
+    const result = await service.analyze("BTC");
+    const mvrv = result.metrics.find((item) => item.metric === "mvrv");
+
+    expect(called).toBe(0);
+    expect(result.confidence).toBe("high");
+    expect(mvrv?.fromCache).toBe(true);
+    expect(mvrv?.confidence).toBe("high");
+  });
+
+  it("applies cooldown after 429 to avoid repeated remote calls", async () => {
+    const cacheDir = await makeTempDir();
+    const cache = new FileCacheStore(cacheDir);
+
+    let called = 0;
+    const rateLimitedProvider: MvrvProvider = {
+      ...createMvrvProvider(),
+      async fetchMvrv() {
+        called += 1;
+        throw new Error("HTTP 429 for https://bitcoin-data.com/v1/mvrv/1");
+      }
+    };
+
+    const service = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: rateLimitedProvider,
+      now: () => new Date("2026-03-11T00:00:00.000Z")
+    });
+
+    await service.analyze("BTC");
+    await service.analyze("BTC");
+
+    expect(called).toBe(1);
   });
 });
