@@ -20,7 +20,11 @@ const ConfigSchema = z.object({
     mvrvHours: z.number().positive(),
     mvrvMaxHours: z.number().positive(),
     sma200wCacheFirstHours: z.number().positive(),
-    sma200wHours: z.number().positive()
+    sma200wHours: z.number().positive(),
+    supplyCacheFirstHours: z.number().positive(),
+    supplyHours: z.number().positive(),
+    supplyMaxHours: z.number().positive(),
+    supplyTrendWindowDays: z.number().int().min(2)
   })
 });
 
@@ -45,7 +49,11 @@ const FileConfigSchema = z
         mvrvHours: z.number().positive().optional(),
         mvrvMaxHours: z.number().positive().optional(),
         sma200wCacheFirstHours: z.number().positive().optional(),
-        sma200wHours: z.number().positive().optional()
+        sma200wHours: z.number().positive().optional(),
+        supplyCacheFirstHours: z.number().positive().optional(),
+        supplyHours: z.number().positive().optional(),
+        supplyMaxHours: z.number().positive().optional(),
+        supplyTrendWindowDays: z.number().int().min(2).optional()
       })
       .optional()
   })
@@ -108,7 +116,19 @@ export function loadConfig(): AppConfig {
       sma200wCacheFirstHours: Number(
         process.env.CRYPTO_CLI_SMA200W_CACHE_FIRST_HOURS ?? fileConfig.freshness?.sma200wCacheFirstHours ?? 24
       ),
-      sma200wHours: Number(process.env.CRYPTO_CLI_SMA200W_FRESH_HOURS ?? fileConfig.freshness?.sma200wHours ?? 48)
+      sma200wHours: Number(process.env.CRYPTO_CLI_SMA200W_FRESH_HOURS ?? fileConfig.freshness?.sma200wHours ?? 48),
+      supplyCacheFirstHours: Number(
+        process.env.CRYPTO_CLI_SUPPLY_CACHE_FIRST_HOURS ?? fileConfig.freshness?.supplyCacheFirstHours ?? 24
+      ),
+      supplyHours: Number(
+        process.env.CRYPTO_CLI_SUPPLY_FRESH_HOURS ?? fileConfig.freshness?.supplyHours ?? 72
+      ),
+      supplyMaxHours: Number(
+        process.env.CRYPTO_CLI_SUPPLY_MAX_HOURS ?? fileConfig.freshness?.supplyMaxHours ?? 24 * 7
+      ),
+      supplyTrendWindowDays: Number(
+        process.env.CRYPTO_CLI_SUPPLY_TREND_WINDOW_DAYS ?? fileConfig.freshness?.supplyTrendWindowDays ?? 30
+      )
     }
   };
 

@@ -30,7 +30,15 @@ describe("evaluateV01Decision", () => {
         ath: metric({ metric: "ATH", value: 90000 }),
         drawdown: metric({ metric: "DRAWDOWN", value: -66.67 }),
         mvrv: metric({ metric: "MVRV", value: 0.98 }),
-        sma200w: metric({ metric: "SMA200W", value: 36000 })
+        sma200w: metric({ metric: "SMA200W", value: 36000 }),
+        supplyProfit: metric({ metric: "SUPPLYPROFIT", value: 9_400_000 }),
+        supplyLoss: metric({ metric: "SUPPLYLOSS", value: 10_600_000 })
+      },
+      supplyTrend: {
+        lossShare: 0.5,
+        delta30d: 0.002,
+        windowDays: 30,
+        latestDay: "2026-03-10"
       },
       staleDataWarnings: []
     });
@@ -41,6 +49,64 @@ describe("evaluateV01Decision", () => {
     expect(result.confidence).not.toBe("low");
   });
 
+  it("upgrades to v0.3 strong semantics under strict triple-core resonance", () => {
+    const result = evaluateV02Decision({
+      asset: "BTC",
+      timestamp: isoNow,
+      metrics: {
+        price: metric({ metric: "PRICE", value: 30000 }),
+        ath: metric({ metric: "ATH", value: 90000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -66.67 }),
+        mvrv: metric({ metric: "MVRV", value: 0.95 }),
+        sma200w: metric({ metric: "SMA200W", value: 36000 }),
+        supplyProfit: metric({ metric: "SUPPLYPROFIT", value: 9_400_000 }),
+        supplyLoss: metric({ metric: "SUPPLYLOSS", value: 10_600_000 })
+      },
+      supplyTrend: {
+        lossShare: 0.53,
+        delta30d: 0.015,
+        windowDays: 30,
+        latestDay: "2026-03-10"
+      },
+      staleDataWarnings: []
+    });
+
+    expect(result.marketPosition).toBe("底部构建区");
+    expect(result.buyBias).toBe("可考虑分批布局");
+    expect(result.holdBias).toBe("暂不建议卖出");
+    expect(result.confidence).toBe("high");
+  });
+
+  it("suppresses buy bias when supply core contradicts bottom narrative", () => {
+    const result = evaluateV02Decision({
+      asset: "BTC",
+      timestamp: isoNow,
+      metrics: {
+        price: metric({ metric: "PRICE", value: 72000 }),
+        ath: metric({ metric: "ATH", value: 125000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -42.4 }),
+        mvrv: metric({ metric: "MVRV", value: 1.8 }),
+        sma200w: metric({ metric: "SMA200W", value: 70000 }),
+        supplyProfit: metric({ metric: "SUPPLYPROFIT", value: 12_000_000 }),
+        supplyLoss: metric({ metric: "SUPPLYLOSS", value: 8_000_000 })
+      },
+      supplyTrend: {
+        lossShare: 0.4,
+        delta30d: -0.02,
+        windowDays: 30,
+        latestDay: "2026-03-10"
+      },
+      staleDataWarnings: []
+    });
+
+    expect(result.buyBias).toBe("不建议买入");
+    expect(
+      result.contradictingSignals.some(
+        (signal) => signal.metric === "SUPPLYLOSS" && signal.message.includes("不支持")
+      )
+    ).toBe(true);
+  });
+
   it("downgrades confidence to medium when one core metric is unavailable", () => {
     const result = evaluateV02Decision({
       asset: "BTC",
@@ -49,7 +115,15 @@ describe("evaluateV01Decision", () => {
         price: metric({ metric: "PRICE", value: 70000 }),
         ath: metric({ metric: "ATH", value: 125000 }),
         drawdown: metric({ metric: "DRAWDOWN", value: -44 }),
-        sma200w: metric({ metric: "SMA200W", value: 68000 })
+        sma200w: metric({ metric: "SMA200W", value: 68000 }),
+        supplyProfit: metric({ metric: "SUPPLYPROFIT", value: 9_400_000 }),
+        supplyLoss: metric({ metric: "SUPPLYLOSS", value: 10_600_000 })
+      },
+      supplyTrend: {
+        lossShare: 0.53,
+        delta30d: 0.015,
+        windowDays: 30,
+        latestDay: "2026-03-10"
       },
       staleDataWarnings: []
     });

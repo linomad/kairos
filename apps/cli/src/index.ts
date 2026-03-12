@@ -41,7 +41,7 @@ const defaultServices: CliServices = {
 function normalizeAsset(value: string): AssetId {
   const asset = value.toUpperCase();
   if (asset !== "BTC") {
-    throw new Error(`Unsupported asset: ${value}. MVP0.1 only supports BTC.`);
+    throw new Error(`Unsupported asset: ${value}. MVP0.3 only supports BTC.`);
   }
   return asset;
 }
@@ -55,7 +55,15 @@ function normalizeMetric(value: string): MetricName {
     mvrv: "MVRV",
     sma200w: "SMA200W",
     ma200w: "SMA200W",
-    "200wma": "SMA200W"
+    "200wma": "SMA200W",
+    supplyprofit: "SUPPLYPROFIT",
+    "supply-profit": "SUPPLYPROFIT",
+    "supply-in-profit": "SUPPLYPROFIT",
+    sip: "SUPPLYPROFIT",
+    supplyloss: "SUPPLYLOSS",
+    "supply-loss": "SUPPLYLOSS",
+    "supply-in-loss": "SUPPLYLOSS",
+    sil: "SUPPLYLOSS"
   };
 
   const normalized = aliases[metric];

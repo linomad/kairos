@@ -6,6 +6,14 @@ export interface ProviderMetricPoint {
   source: string;
 }
 
+export interface SupplyProfitLossSeriesPoint {
+  day: string;
+  effectiveAt: string;
+  supplyProfit: number;
+  supplyLoss: number;
+  source: string;
+}
+
 export interface PriceAthPayload {
   price: ProviderMetricPoint;
   ath: ProviderMetricPoint;
@@ -21,5 +29,13 @@ export interface PriceAthProvider {
 export interface MvrvProvider {
   name: string;
   fetchMvrv(asset: AssetId): Promise<ProviderMetricPoint>;
+  fetchSupplyProfitLossSeries(
+    asset: AssetId,
+    range: {
+      startDay: string;
+      endDay: string;
+    }
+  ): Promise<SupplyProfitLossSeriesPoint[]>;
   checkHealth(): Promise<ProviderHealth>;
+  checkSupplyHealth(): Promise<ProviderHealth>;
 }

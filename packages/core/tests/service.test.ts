@@ -61,10 +61,36 @@ function createMvrvProvider(): MvrvProvider {
         source: "bgeometrics"
       };
     },
+    async fetchSupplyProfitLossSeries() {
+      return [
+        {
+          day: "2026-02-09",
+          effectiveAt: "2026-02-09T00:00:00.000Z",
+          supplyProfit: 9_100_000,
+          supplyLoss: 10_900_000,
+          source: "bgeometrics"
+        },
+        {
+          day: "2026-03-10",
+          effectiveAt: "2026-03-10T00:00:00.000Z",
+          supplyProfit: 9_400_000,
+          supplyLoss: 10_600_000,
+          source: "bgeometrics"
+        }
+      ];
+    },
     async checkHealth() {
       return {
         provider: "bgeometrics",
         metric: "MVRV",
+        status: "up",
+        latencyMs: 10
+      };
+    },
+    async checkSupplyHealth() {
+      return {
+        provider: "bgeometrics",
+        metric: "SUPPLYLOSS",
         status: "up",
         latencyMs: 10
       };
@@ -281,7 +307,7 @@ describe("CryptoCoreService", () => {
       cache,
       priceAthProvider: failingSmaProvider,
       mvrvProvider: createMvrvProvider(),
-      now: () => new Date("2026-03-12T01:00:00.000Z"),
+      now: () => new Date(Date.now() + 3 * 60 * 60 * 1000),
       freshness: {
         priceHours: 1000,
         athHours: 1000,
@@ -289,7 +315,11 @@ describe("CryptoCoreService", () => {
         mvrvHours: 72,
         mvrvMaxHours: 24 * 7,
         sma200wCacheFirstHours: 0.0001,
-        sma200wHours: 48
+        sma200wHours: 48,
+        supplyCacheFirstHours: 24,
+        supplyHours: 72,
+        supplyMaxHours: 24 * 7,
+        supplyTrendWindowDays: 30
       }
     });
 
@@ -299,5 +329,154 @@ describe("CryptoCoreService", () => {
     expect(sma200w?.fromCache).toBe(true);
     expect(result.staleDataWarnings.some((warning) => warning.includes("SMA200W"))).toBe(true);
     expect(result.confidence).toBe("medium");
+  });
+
+  it("includes supply-profit/loss metrics when third core is available", async () => {
+    const cacheDir = await makeTempDir();
+
+    const service = new CryptoCoreService({
+      cache: new FileCacheStore(cacheDir),
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: createMvrvProvider(),
+      now: () => new Date("2026-03-11T00:00:00.000Z")
+    });
+
+    const result = await service.getMetrics("BTC");
+
+    expect(result.metrics.some((item) => item.metric === "SUPPLYPROFIT")).toBe(true);
+    expect(result.metrics.some((item) => item.metric === "SUPPLYLOSS")).toBe(true);
+  });
+
+  it("uses fresh supply cache first without calling provider", async () => {
+    const cacheDir = await makeTempDir();
+    const cache = new FileCacheStore(cacheDir);
+
+    const warmupService = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: createMvrvProvider(),
+      now: () => new Date("2026-03-11T00:00:00.000Z")
+    });
+
+    await warmupService.analyze("BTC");
+
+    let called = 0;
+    const shouldNotBeCalledProvider: MvrvProvider = {
+      ...createMvrvProvider(),
+      async fetchSupplyProfitLossSeries() {
+        called += 1;
+        throw new Error("should not be called under cache-first");
+      }
+    };
+
+    const service = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: shouldNotBeCalledProvider,
+      now: () => new Date("2026-03-11T12:00:00.000Z")
+    });
+
+    const result = await service.analyze("BTC");
+    const supplyLoss = result.metrics.find((item) => item.metric === "SUPPLYLOSS");
+
+    expect(called).toBe(0);
+    expect(supplyLoss?.fromCache).toBe(true);
+    expect(supplyLoss?.confidence).toBe("high");
+  });
+
+  it("falls back to cached supply metrics when provider fails and marks degraded confidence", async () => {
+    const cacheDir = await makeTempDir();
+    const cache = new FileCacheStore(cacheDir);
+
+    const warmupService = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: createMvrvProvider(),
+      now: () => new Date("2026-03-11T00:00:00.000Z")
+    });
+
+    await warmupService.analyze("BTC");
+
+    const failingProvider: MvrvProvider = {
+      ...createMvrvProvider(),
+      async fetchSupplyProfitLossSeries() {
+        throw new Error("supply unavailable");
+      }
+    };
+
+    const service = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: failingProvider,
+      now: () => new Date(Date.now() + 3 * 60 * 60 * 1000),
+      freshness: {
+        priceHours: 1000,
+        athHours: 1000,
+        mvrvCacheFirstHours: 24,
+        mvrvHours: 72,
+        mvrvMaxHours: 24 * 7,
+        sma200wCacheFirstHours: 24,
+        sma200wHours: 48,
+        supplyCacheFirstHours: 0.0001,
+        supplyHours: 72,
+        supplyMaxHours: 24 * 7,
+        supplyTrendWindowDays: 30
+      }
+    });
+
+    const result = await service.analyze("BTC");
+    const supplyLoss = result.metrics.find((item) => item.metric === "SUPPLYLOSS");
+
+    expect(supplyLoss?.fromCache).toBe(true);
+    expect(result.staleDataWarnings.some((warning) => warning.includes("SUPPLYLOSS"))).toBe(true);
+    expect(result.confidence).toBe("medium");
+  });
+
+  it("ignores trailing zero-sum supply rows and still produces supply core metrics", async () => {
+    const cacheDir = await makeTempDir();
+
+    const providerWithTrailingZero: MvrvProvider = {
+      ...createMvrvProvider(),
+      async fetchSupplyProfitLossSeries() {
+        return [
+          {
+            day: "2026-02-09",
+            effectiveAt: "2026-02-09T00:00:00.000Z",
+            supplyProfit: 9_100_000,
+            supplyLoss: 10_900_000,
+            source: "bgeometrics"
+          },
+          {
+            day: "2026-03-10",
+            effectiveAt: "2026-03-10T00:00:00.000Z",
+            supplyProfit: 9_400_000,
+            supplyLoss: 10_600_000,
+            source: "bgeometrics"
+          },
+          {
+            day: "2026-03-11",
+            effectiveAt: "2026-03-11T00:00:00.000Z",
+            supplyProfit: 0,
+            supplyLoss: 0,
+            source: "bgeometrics"
+          }
+        ];
+      }
+    };
+
+    const service = new CryptoCoreService({
+      cache: new FileCacheStore(cacheDir),
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: providerWithTrailingZero,
+      now: () => new Date("2026-03-12T01:00:00.000Z")
+    });
+
+    const result = await service.getMetrics("BTC");
+    const supplyProfit = result.metrics.find((item) => item.metric === "SUPPLYPROFIT");
+    const supplyLoss = result.metrics.find((item) => item.metric === "SUPPLYLOSS");
+
+    expect(supplyProfit?.value).toBe(9_400_000);
+    expect(supplyLoss?.value).toBe(10_600_000);
+    expect(result.staleDataWarnings.some((warning) => warning.includes("SUPPLY unavailable"))).toBe(false);
   });
 });

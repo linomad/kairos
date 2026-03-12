@@ -134,4 +134,39 @@ describe("providers mapping", () => {
     expect(result.effectiveAt).toBe("1970-01-01T00:00:02.000Z");
     expect(result.source).toBe("binance");
   });
+
+  it("maps supply-profit/loss series and aligns by day intersection", async () => {
+    const provider = new BGeometricsMvrvProvider({
+      httpClient: {
+        async getJson<T>(url: string): Promise<T> {
+          if (url.includes("/supply-profit")) {
+            return [
+              { d: "2026-03-08", unixTs: 1772928000, supplyProfit: 9_100_000 },
+              { d: "2026-03-09", unixTs: 1773014400, supplyProfit: 9_200_000 }
+            ] as T;
+          }
+
+          return [
+            { d: "2026-03-09", unixTs: 1773014400, supplyLoss: 10_000_000 },
+            { d: "2026-03-10", unixTs: 1773100800, supplyLoss: 10_100_000 }
+          ] as T;
+        }
+      },
+      baseUrl: "https://bitcoin-data.com"
+    });
+
+    const result = await provider.fetchSupplyProfitLossSeries("BTC", {
+      startDay: "2026-03-08",
+      endDay: "2026-03-10"
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({
+      day: "2026-03-09",
+      effectiveAt: "2026-03-09T00:00:00.000Z",
+      supplyProfit: 9_200_000,
+      supplyLoss: 10_000_000,
+      source: "bgeometrics"
+    });
+  });
 });

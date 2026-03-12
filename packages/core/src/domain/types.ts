@@ -1,12 +1,19 @@
 export type AssetId = "BTC";
 
-export type MetricName = "PRICE" | "ATH" | "DRAWDOWN" | "MVRV" | "SMA200W";
+export type MetricName =
+  | "PRICE"
+  | "ATH"
+  | "DRAWDOWN"
+  | "MVRV"
+  | "SMA200W"
+  | "SUPPLYPROFIT"
+  | "SUPPLYLOSS";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 
-export type MarketPosition = "高位区" | "中性区" | "中性偏低区" | "低估观察区";
+export type MarketPosition = "高位区" | "中性区" | "中性偏低区" | "低估观察区" | "底部构建区";
 
-export type BuyBias = "不建议买入" | "可以开始观察" | "可考虑小仓位试探";
+export type BuyBias = "不建议买入" | "可以开始观察" | "可考虑小仓位试探" | "可考虑分批布局";
 
 export type HoldBias = "继续持有" | "谨慎持有" | "暂不建议卖出";
 
@@ -86,6 +93,14 @@ export interface DecisionInput {
     drawdown: MetricSnapshot;
     mvrv?: MetricSnapshot;
     sma200w?: MetricSnapshot;
+    supplyProfit?: MetricSnapshot;
+    supplyLoss?: MetricSnapshot;
+  };
+  supplyTrend?: {
+    lossShare: number;
+    delta30d: number;
+    windowDays: number;
+    latestDay: string;
   };
   staleDataWarnings: string[];
 }

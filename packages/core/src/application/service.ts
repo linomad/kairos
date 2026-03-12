@@ -21,6 +21,10 @@ export interface FreshnessPolicy {
   mvrvMaxHours: number;
   sma200wCacheFirstHours: number;
   sma200wHours: number;
+  supplyCacheFirstHours: number;
+  supplyHours: number;
+  supplyMaxHours: number;
+  supplyTrendWindowDays: number;
 }
 
 export interface CryptoCoreServiceDeps {
@@ -38,6 +42,14 @@ interface BaseMetricsResult {
   drawdown: MetricSnapshot;
   mvrv?: MetricSnapshot;
   sma200w?: MetricSnapshot;
+  supplyProfit?: MetricSnapshot;
+  supplyLoss?: MetricSnapshot;
+  supplyTrend?: {
+    lossShare: number;
+    delta30d: number;
+    windowDays: number;
+    latestDay: string;
+  };
   staleDataWarnings: string[];
 }
 
@@ -48,12 +60,25 @@ const DEFAULT_FRESHNESS: FreshnessPolicy = {
   mvrvHours: 72,
   mvrvMaxHours: 24 * 7,
   sma200wCacheFirstHours: 24,
-  sma200wHours: 48
+  sma200wHours: 48,
+  supplyCacheFirstHours: 24,
+  supplyHours: 72,
+  supplyMaxHours: 24 * 7,
+  supplyTrendWindowDays: 30
 };
 
-interface MvrvRetryState {
+interface ProviderRetryState {
   nextRetryAt?: string;
   lastFailureReason?: string;
+}
+
+interface SupplyCachePayload {
+  supplyProfit: ProviderMetricPoint;
+  supplyLoss: ProviderMetricPoint;
+  lossShare: number;
+  delta30d: number;
+  windowDays: number;
+  latestDay: string;
 }
 
 function isRateLimitError(error: unknown): boolean {
@@ -63,7 +88,7 @@ function isRateLimitError(error: unknown): boolean {
 
 function assertSupportedAsset(asset: string): asserts asset is AssetId {
   if (asset !== "BTC") {
-    throw new Error(`Asset ${asset} is not supported in MVP0.1`);
+    throw new Error(`Asset ${asset} is not supported in MVP0.3`);
   }
 }
 
@@ -79,6 +104,16 @@ function freshnessHours(now: Date, effectiveAt: string): number {
 function minConfidence(left: ConfidenceLevel, right: ConfidenceLevel): ConfidenceLevel {
   const rank = { high: 0, medium: 1, low: 2 } as const;
   return rank[left] > rank[right] ? left : right;
+}
+
+function toUtcDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function shiftUtcDays(day: string, deltaDays: number): string {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  return toUtcDay(date);
 }
 
 export class CryptoCoreService {
@@ -101,8 +136,11 @@ export class CryptoCoreService {
         ath: metricsResult.ath,
         drawdown: metricsResult.drawdown,
         mvrv: metricsResult.mvrv,
-        sma200w: metricsResult.sma200w
+        sma200w: metricsResult.sma200w,
+        supplyProfit: metricsResult.supplyProfit,
+        supplyLoss: metricsResult.supplyLoss
       },
+      supplyTrend: metricsResult.supplyTrend,
       staleDataWarnings: metricsResult.staleDataWarnings
     });
 
@@ -112,6 +150,12 @@ export class CryptoCoreService {
     }
     if (metricsResult.sma200w) {
       metrics.push(metricsResult.sma200w);
+    }
+    if (metricsResult.supplyProfit) {
+      metrics.push(metricsResult.supplyProfit);
+    }
+    if (metricsResult.supplyLoss) {
+      metrics.push(metricsResult.supplyLoss);
     }
 
     return {
@@ -132,6 +176,12 @@ export class CryptoCoreService {
     if (result.sma200w) {
       metrics.push(result.sma200w);
     }
+    if (result.supplyProfit) {
+      metrics.push(result.supplyProfit);
+    }
+    if (result.supplyLoss) {
+      metrics.push(result.supplyLoss);
+    }
 
     return {
       asset,
@@ -142,10 +192,18 @@ export class CryptoCoreService {
   }
 
   async getMetric(asset: AssetId, metricName: MetricName, options: QueryOptions = {}): Promise<SingleMetricResult> {
-    const supported = new Set<MetricName>(["PRICE", "ATH", "DRAWDOWN", "MVRV", "SMA200W"]);
+    const supported = new Set<MetricName>([
+      "PRICE",
+      "ATH",
+      "DRAWDOWN",
+      "MVRV",
+      "SMA200W",
+      "SUPPLYPROFIT",
+      "SUPPLYLOSS"
+    ]);
 
     if (!supported.has(metricName)) {
-      throw new Error(`Metric ${metricName} is not supported in MVP0.2`);
+      throw new Error(`Metric ${metricName} is not supported in MVP0.3`);
     }
 
     const result = await this.getMetrics(asset, options);
@@ -164,14 +222,15 @@ export class CryptoCoreService {
   }
 
   async providersCheck(): Promise<ProvidersCheckResult> {
-    const [priceHealth, mvrvHealth] = await Promise.all([
+    const [priceHealth, mvrvHealth, supplyHealth] = await Promise.all([
       this.deps.priceAthProvider.checkHealth(),
-      this.deps.mvrvProvider.checkHealth()
+      this.deps.mvrvProvider.checkHealth(),
+      this.deps.mvrvProvider.checkSupplyHealth()
     ]);
 
     return {
       timestamp: this.now().toISOString(),
-      checks: [priceHealth, mvrvHealth]
+      checks: [priceHealth, mvrvHealth, supplyHealth]
     };
   }
 
@@ -185,6 +244,7 @@ export class CryptoCoreService {
     const priceAth = await this.loadPriceAth(asset, nowDate, staleDataWarnings, options);
     const mvrv = await this.loadMvrv(asset, nowDate, staleDataWarnings, options);
     const sma200w = await this.loadSma200w(asset, nowDate, staleDataWarnings, options);
+    const supply = await this.loadSupplyMetrics(asset, nowDate, staleDataWarnings, options);
 
     const drawdown = this.buildDrawdown(asset, timestamp, priceAth.price, priceAth.ath);
     this.recordMetricWarnings(drawdown, staleDataWarnings);
@@ -196,6 +256,9 @@ export class CryptoCoreService {
       drawdown,
       mvrv,
       sma200w,
+      supplyProfit: supply?.supplyProfit,
+      supplyLoss: supply?.supplyLoss,
+      supplyTrend: supply?.supplyTrend,
       staleDataWarnings: [...staleDataWarnings]
     };
   }
@@ -314,7 +377,7 @@ export class CryptoCoreService {
 
     const retryState = options.forceRefresh
       ? null
-      : await this.deps.cache.read<MvrvRetryState>(stateKey);
+      : await this.deps.cache.read<ProviderRetryState>(stateKey);
 
     if (
       retryState?.value.nextRetryAt &&
@@ -350,7 +413,7 @@ export class CryptoCoreService {
     try {
       const payload = await this.deps.mvrvProvider.fetchMvrv(asset);
       await this.deps.cache.write(cacheKey, payload);
-      await this.deps.cache.write<MvrvRetryState>(stateKey, {});
+      await this.deps.cache.write<ProviderRetryState>(stateKey, {});
 
       const metric = this.toMetricSnapshot({
         asset,
@@ -369,7 +432,7 @@ export class CryptoCoreService {
     } catch (error) {
       if (isRateLimitError(error)) {
         const nextRetryAt = new Date(nowDate.getTime() + 2 * 60 * 60 * 1000).toISOString();
-        await this.deps.cache.write<MvrvRetryState>(stateKey, {
+        await this.deps.cache.write<ProviderRetryState>(stateKey, {
           nextRetryAt,
           lastFailureReason: error instanceof Error ? error.message : String(error)
         });
@@ -477,6 +540,164 @@ export class CryptoCoreService {
     }
   }
 
+  private async loadSupplyMetrics(
+    asset: AssetId,
+    nowDate: Date,
+    warnings: Set<string>,
+    options: QueryOptions
+  ): Promise<
+    | {
+        supplyProfit: MetricSnapshot;
+        supplyLoss: MetricSnapshot;
+        supplyTrend: {
+          lossShare: number;
+          delta30d: number;
+          windowDays: number;
+          latestDay: string;
+        };
+      }
+    | undefined
+  > {
+    const cacheKey = `${asset.toLowerCase()}:bgeometrics:supply`;
+    const stateKey = `${asset.toLowerCase()}:bgeometrics:supply:state`;
+    const cached = options.forceRefresh ? null : await this.deps.cache.read<SupplyCachePayload>(cacheKey);
+    const cachedAgeHours = cached
+      ? freshnessHours(nowDate, cached.cachedAt)
+      : Number.POSITIVE_INFINITY;
+
+    if (cached && !options.forceRefresh && cachedAgeHours <= this.freshness.supplyCacheFirstHours) {
+      const snapshots = this.toSupplySnapshots({
+        asset,
+        payload: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        fromCache: true,
+        cachePenalty: false,
+        nowDate
+      });
+      this.recordMetricWarnings(snapshots.supplyProfit, warnings);
+      this.recordMetricWarnings(snapshots.supplyLoss, warnings);
+      return snapshots;
+    }
+
+    const retryState = options.forceRefresh
+      ? null
+      : await this.deps.cache.read<ProviderRetryState>(stateKey);
+
+    if (
+      retryState?.value.nextRetryAt &&
+      !options.forceRefresh &&
+      new Date(retryState.value.nextRetryAt).getTime() > nowDate.getTime()
+    ) {
+      if (cached) {
+        warnings.add(
+          `SUPPLY remote fetch is in cooldown until ${retryState.value.nextRetryAt}, using cache.`
+        );
+        const snapshots = this.toSupplySnapshots({
+          asset,
+          payload: cached.value,
+          fetchedAt: nowDate.toISOString(),
+          fromCache: true,
+          cachePenalty: true,
+          nowDate
+        });
+        this.recordMetricWarnings(snapshots.supplyProfit, warnings);
+        this.recordMetricWarnings(snapshots.supplyLoss, warnings);
+        return snapshots;
+      }
+
+      warnings.add(
+        `SUPPLY remote fetch is in cooldown until ${retryState.value.nextRetryAt}, and no cache is available.`
+      );
+      return undefined;
+    }
+
+    try {
+      const endDay = toUtcDay(nowDate);
+      const startDay = shiftUtcDays(endDay, -(this.freshness.supplyTrendWindowDays - 1));
+      const series = await this.deps.mvrvProvider.fetchSupplyProfitLossSeries(asset, {
+        startDay,
+        endDay
+      });
+
+      const validSeries = series.filter((point) => (point.supplyProfit + point.supplyLoss) > 0);
+      if (validSeries.length < 2) {
+        throw new Error(`Supply series requires at least 2 valid aligned points, got ${validSeries.length}`);
+      }
+
+      const first = validSeries[0];
+      const last = validSeries[validSeries.length - 1];
+      const firstTotal = first.supplyProfit + first.supplyLoss;
+      const lastTotal = last.supplyProfit + last.supplyLoss;
+
+      if (firstTotal <= 0 || lastTotal <= 0) {
+        throw new Error("Supply series contains invalid total supply values");
+      }
+
+      const payload: SupplyCachePayload = {
+        supplyProfit: {
+          value: last.supplyProfit,
+          effectiveAt: last.effectiveAt,
+          source: last.source
+        },
+        supplyLoss: {
+          value: last.supplyLoss,
+          effectiveAt: last.effectiveAt,
+          source: last.source
+        },
+        lossShare: last.supplyLoss / lastTotal,
+        delta30d: (last.supplyLoss / lastTotal) - (first.supplyLoss / firstTotal),
+        windowDays: validSeries.length,
+        latestDay: last.day
+      };
+
+      await this.deps.cache.write(cacheKey, payload);
+      await this.deps.cache.write<ProviderRetryState>(stateKey, {});
+
+      const snapshots = this.toSupplySnapshots({
+        asset,
+        payload,
+        fetchedAt: nowDate.toISOString(),
+        fromCache: false,
+        cachePenalty: false,
+        nowDate
+      });
+      this.recordMetricWarnings(snapshots.supplyProfit, warnings);
+      this.recordMetricWarnings(snapshots.supplyLoss, warnings);
+      return snapshots;
+    } catch (error) {
+      if (isRateLimitError(error)) {
+        const nextRetryAt = new Date(nowDate.getTime() + 2 * 60 * 60 * 1000).toISOString();
+        await this.deps.cache.write<ProviderRetryState>(stateKey, {
+          nextRetryAt,
+          lastFailureReason: error instanceof Error ? error.message : String(error)
+        });
+      }
+
+      if (options.forceRefresh) {
+        warnings.add("SUPPLY unavailable under forceRefresh mode.");
+        return undefined;
+      }
+
+      if (!cached) {
+        warnings.add("SUPPLY unavailable and no cache is available.");
+        return undefined;
+      }
+
+      warnings.add("SUPPLY provider failed, using cache fallback.");
+      const snapshots = this.toSupplySnapshots({
+        asset,
+        payload: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        fromCache: true,
+        cachePenalty: true,
+        nowDate
+      });
+      this.recordMetricWarnings(snapshots.supplyProfit, warnings);
+      this.recordMetricWarnings(snapshots.supplyLoss, warnings);
+      return snapshots;
+    }
+  }
+
   private buildDrawdown(
     asset: AssetId,
     timestamp: string,
@@ -539,6 +760,58 @@ export class CryptoCoreService {
     };
   }
 
+  private toSupplySnapshots(args: {
+    asset: AssetId;
+    payload: SupplyCachePayload;
+    fetchedAt: string;
+    fromCache: boolean;
+    cachePenalty: boolean;
+    nowDate: Date;
+  }): {
+    supplyProfit: MetricSnapshot;
+    supplyLoss: MetricSnapshot;
+    supplyTrend: {
+      lossShare: number;
+      delta30d: number;
+      windowDays: number;
+      latestDay: string;
+    };
+  } {
+    const supplyProfit = this.toMetricSnapshot({
+      asset: args.asset,
+      metric: "SUPPLYPROFIT",
+      point: args.payload.supplyProfit,
+      fetchedAt: args.fetchedAt,
+      staleThresholdHours: this.freshness.supplyHours,
+      maxFreshnessHours: this.freshness.supplyMaxHours,
+      fromCache: args.fromCache,
+      cachePenalty: args.cachePenalty,
+      nowDate: args.nowDate
+    });
+    const supplyLoss = this.toMetricSnapshot({
+      asset: args.asset,
+      metric: "SUPPLYLOSS",
+      point: args.payload.supplyLoss,
+      fetchedAt: args.fetchedAt,
+      staleThresholdHours: this.freshness.supplyHours,
+      maxFreshnessHours: this.freshness.supplyMaxHours,
+      fromCache: args.fromCache,
+      cachePenalty: args.cachePenalty,
+      nowDate: args.nowDate
+    });
+
+    return {
+      supplyProfit,
+      supplyLoss,
+      supplyTrend: {
+        lossShare: args.payload.lossShare,
+        delta30d: args.payload.delta30d,
+        windowDays: args.payload.windowDays,
+        latestDay: args.payload.latestDay
+      }
+    };
+  }
+
   private recordMetricWarnings(metric: MetricSnapshot, warnings: Set<string>): void {
     if (metric.fromCache && metric.confidence !== "high") {
       warnings.add(`${metric.metric} is served from cache.`);
@@ -550,6 +823,13 @@ export class CryptoCoreService {
 
     if (metric.metric === "MVRV" && metric.freshnessHours > this.freshness.mvrvMaxHours) {
       warnings.add("MVRV is older than 7 days and should not drive strong conclusions.");
+    }
+
+    if (
+      (metric.metric === "SUPPLYPROFIT" || metric.metric === "SUPPLYLOSS") &&
+      metric.freshnessHours > this.freshness.supplyMaxHours
+    ) {
+      warnings.add("SUPPLY data is older than 7 days and should not drive strong conclusions.");
     }
   }
 }

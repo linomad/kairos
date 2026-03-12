@@ -127,8 +127,29 @@ describe("runCli", () => {
     await runCli(["metric", "sma200w", "--json"], io, services);
     await runCli(["metric", "ma200w", "--json"], io, services);
     await runCli(["metric", "200wma", "--json"], io, services);
+    await runCli(["metric", "supplyprofit", "--json"], io, services);
+    await runCli(["metric", "supply-profit", "--json"], io, services);
+    await runCli(["metric", "supply-in-profit", "--json"], io, services);
+    await runCli(["metric", "sip", "--json"], io, services);
+    await runCli(["metric", "supplyloss", "--json"], io, services);
+    await runCli(["metric", "supply-loss", "--json"], io, services);
+    await runCli(["metric", "supply-in-loss", "--json"], io, services);
+    await runCli(["metric", "sil", "--json"], io, services);
 
-    expect(requested).toEqual(["MVRV", "SMA200W", "SMA200W", "SMA200W"]);
+    expect(requested).toEqual([
+      "MVRV",
+      "SMA200W",
+      "SMA200W",
+      "SMA200W",
+      "SUPPLYPROFIT",
+      "SUPPLYPROFIT",
+      "SUPPLYPROFIT",
+      "SUPPLYPROFIT",
+      "SUPPLYLOSS",
+      "SUPPLYLOSS",
+      "SUPPLYLOSS",
+      "SUPPLYLOSS"
+    ]);
   });
 
   it("returns non-zero exit code for command errors", async () => {
