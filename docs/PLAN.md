@@ -71,9 +71,11 @@
 - 双核心决策：`MVRV + SMA200W`
 - 严格核心缺失降级（缺 1 核心最多 medium，缺 2 核心 low）
 
-### v0.3（当前目标）
-- 引入 Supply in Profit / Supply in Loss
-- 形成核心三角
+### v0.3（已完成）
+- 第三核心正式进入运行链路（`SUPPLYPROFIT`、`SUPPLYLOSS`）
+- 采用 30 天趋势窗口构建第三核心证据（`lossShare`、`delta30d`）
+- 完成三核心决策升级与语义扩展（严格三核心共振）
+- 完成第三核心 cache-first + fallback + 429 cooldown
 
 ### MVP
 - 加入辅助指标增强置信度
@@ -92,6 +94,6 @@
 
 ## 6. 命名规范
 
-- 指标 canonical 命名统一使用大写缩写风格：`MVRV`、`SMA200W`。
+- 指标 canonical 命名统一使用大写缩写风格：`MVRV`、`SMA200W`、`SUPPLYPROFIT`、`SUPPLYLOSS`。
 - CLI 对旧命名保留输入兼容（别名映射）。
 - 输出字段统一 canonical，避免多口径。

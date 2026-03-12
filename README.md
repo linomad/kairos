@@ -15,13 +15,16 @@
 
 ## 当前阶段
 
-当前已完成 **v0.2 双核心升级**（monorepo workspace）：
+当前已完成 **v0.3 三核心升级**（monorepo workspace）：
 
 - `apps/cli`：CLI shell
 - `packages/core`：领域模型、provider、规则引擎
 - 已支持命令：`analyze`、`metrics`、`metric`、`providers check`
-- 已完成核心升级：`MVRV + SMA200W` 双核心判断
-- 已完成命名统一：指标 canonical 采用大写缩写风格（如 `MVRV`、`SMA200W`）
+- 已完成核心升级：`MVRV + SMA200W + Supply in Profit/Loss` 三核心判断
+- 已完成命名统一：指标 canonical 采用大写缩写风格（如 `MVRV`、`SMA200W`、`SUPPLYPROFIT`、`SUPPLYLOSS`）
+- 已支持第三核心 CLI 别名：
+  - `supplyprofit` / `supply-profit` / `supply-in-profit` / `sip`
+  - `supplyloss` / `supply-loss` / `supply-in-loss` / `sil`
 
 ## 目录结构
 
@@ -74,8 +77,29 @@ pnpm --filter @crypto/cli dev providers check --json
 
 - **v0.1**：先实现 1 个核心指标（建议 MVRV）+ 必要背景指标
 - **v0.2**：接入第 2 个核心指标（SMA200W）
-- **v0.3**：接入第 3 个核心指标（Supply in Profit / Supply in Loss）
+- **v0.3**：接入第 3 个核心指标（Supply in Profit / Supply in Loss）✅
 - **MVP**：核心三指标齐备，并补充背景/辅助指标
+
+## v0.3 技术落地（已完成）
+
+v0.3 已落地第三核心的完整运行链路：
+
+1. 数据层：
+   - 通过 `bitcoin-data.com` 接入 `supply-profit` 与 `supply-loss` 双端点
+   - 使用 30 天窗口按日期对齐并计算趋势特征
+2. 指标层：
+   - 新增 canonical：`SUPPLYPROFIT`、`SUPPLYLOSS`
+   - 保留原始双值，并派生 `lossShare` 与 `delta30d`
+3. 决策层：
+   - 采用固定阈值 + 趋势阈值规则
+   - 严格三核心共振才触发更强语义（如“底部构建区”）
+4. 稳定性：
+   - 实现 cache-first + fallback + 429 cooldown
+   - 冷却期内避免重复打满免费配额
+   - 增加无效尾点（0/0）过滤，确保使用“最新有效数据点”
+
+详细方案与落地记录见：
+- `docs/plans/2026-03-12-mvp0.3-third-core-implementation.md`
 
 ## 背景与辅助指标
 
@@ -105,7 +129,7 @@ pnpm --filter @crypto/cli dev providers check --json
 
 ## 下一步
 
-1. 推进 **v0.3**：接入 Supply in Profit / Supply in Loss，形成核心三角
+1. 推进 **MVP**：引入辅助指标（优先 Puell / Fear & Greed / Funding / SOPR）增强置信度
 2. 推进 v0.3 回测校准：验证三核心阈值和结论强度映射
-3. 保持 `Puell Multiple` 在辅助指标层，用于后续置信度增强
+3. 持续优化免费源配额下的稳定性（含缓存预热与拉取节奏）
 4. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用
