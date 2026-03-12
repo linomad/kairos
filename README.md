@@ -15,11 +15,13 @@
 
 ## 当前阶段
 
-当前已完成 **MVP0.1 第一版实现**（monorepo workspace）：
+当前已完成 **v0.2 双核心升级**（monorepo workspace）：
 
 - `apps/cli`：CLI shell
 - `packages/core`：领域模型、provider、规则引擎
 - 已支持命令：`analyze`、`metrics`、`metric`、`providers check`
+- 已完成核心升级：`MVRV + SMA200W` 双核心判断
+- 已完成命名统一：指标 canonical 采用大写缩写风格（如 `MVRV`、`SMA200W`）
 
 ## 目录结构
 
@@ -103,7 +105,7 @@ pnpm --filter @crypto/cli dev providers check --json
 
 ## 下一步
 
-1. 推进 **v0.2**：稳定 `MVRV + SMA200W` 双核心规则与阈值回测
-2. 推进 **v0.3**：规划 Supply in Profit / Supply in Loss 数据口径与 provider
+1. 推进 **v0.3**：接入 Supply in Profit / Supply in Loss，形成核心三角
+2. 推进 v0.3 回测校准：验证三核心阈值和结论强度映射
 3. 保持 `Puell Multiple` 在辅助指标层，用于后续置信度增强
 4. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用

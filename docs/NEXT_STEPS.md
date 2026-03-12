@@ -6,7 +6,8 @@
 2. 已完成 v0.2 双核心升级：`MVRV + SMA200W`。
 3. 指标 canonical 命名已统一到大写缩写风格（如 `MVRV`、`SMA200W`）。
 4. 已具备 MVRV 与 SMA200W 的 cache-first 与缓存回退机制。
-5. 已完成 core/cli 测试基线，支持 `metric` 别名兼容输入。
+5. 已补充 SMA200W 现实可用链路：CoinGecko 历史窗口受限时自动回退 Binance 历史 K 线计算。
+6. 已完成 core/cli 测试基线，支持 `metric` 别名兼容输入。
 
 ## 当前已知限制
 

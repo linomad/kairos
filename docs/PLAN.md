@@ -66,12 +66,12 @@
 - MVRV + Price/ATH/Drawdown
 - 保守结论模型
 
-### v0.2（当前）
+### v0.2（已完成）
 - 引入 SMA200W
 - 双核心决策：`MVRV + SMA200W`
 - 严格核心缺失降级（缺 1 核心最多 medium，缺 2 核心 low）
 
-### v0.3（下一阶段）
+### v0.3（当前目标）
 - 引入 Supply in Profit / Supply in Loss
 - 形成核心三角
 
