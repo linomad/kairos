@@ -15,12 +15,14 @@
 
 ## 当前阶段
 
-当前已完成 **v0.3 三核心升级**（monorepo workspace）：
+当前已完成 **v0.4 回测闭环（Core + CLI）**（monorepo workspace）：
 
 - `apps/cli`：CLI shell
 - `packages/core`：领域模型、provider、规则引擎
 - 已支持命令：`analyze`、`metrics`、`metric`、`providers check`、`backtest`
 - 已完成核心升级：`MVRV + SMA200W + Supply in Profit/Loss` 三核心判断
+- 已完成回测闭环：`core.runBacktest` + `cli backtest`
+- 已完成阈值版本化：`v0.3` profile（支持 schema 校验与注入）
 - 已完成命名统一：指标 canonical 采用大写缩写风格（如 `MVRV`、`SMA200W`、`SUPPLYPROFIT`、`SUPPLYLOSS`）
 - 已支持第三核心 CLI 别名：
   - `supplyprofit` / `supply-profit` / `supply-in-profit` / `sip`
@@ -79,6 +81,7 @@ pnpm --filter @crypto/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-0
 - **v0.1**：先实现 1 个核心指标（建议 MVRV）+ 必要背景指标
 - **v0.2**：接入第 2 个核心指标（SMA200W）
 - **v0.3**：接入第 3 个核心指标（Supply in Profit / Supply in Loss）✅
+- **v0.4**：回测闭环（Core + CLI + 版本化阈值）✅
 - **MVP**：核心三指标齐备，并补充背景/辅助指标
 
 ## v0.3 技术落地（已完成）
@@ -101,6 +104,29 @@ v0.3 已落地第三核心的完整运行链路：
 
 详细方案与落地记录见：
 - `docs/plans/2026-03-12-mvp0.3-third-core-implementation.md`
+
+## v0.4 技术落地（已完成）
+
+v0.4 已落地回测能力闭环：
+
+1. 能力层：
+   - `packages/core` 新增 `runBacktest`，复用 `evaluateDecision`
+   - 输出覆盖率、结论分布、30/90/180 天前瞻收益、区间最大回撤
+2. 阈值层：
+   - 决策阈值从代码常量迁移到版本化 profile（`v0.3`）
+   - 增加 schema 校验，支持显式注入 profile
+3. Provider 层：
+   - 增加历史序列能力（MVRV、日线收盘价）
+   - CoinGecko 历史受限时回退 Binance 日线
+4. CLI 层：
+   - 新增 `backtest` 命令壳（参数校验 + text/json 渲染）
+5. 文档与验证：
+   - 新增实施文档与回测基线报告
+   - 已通过 `typecheck / test / build`
+
+详细方案与基线记录见：
+- `docs/plans/2026-03-13-mvp0.4-backtest-core-cli-closure.md`
+- `docs/reviews/2026-03-13-backtest-calibration-baseline.md`
 
 ## 背景与辅助指标
 
@@ -130,7 +156,7 @@ v0.3 已落地第三核心的完整运行链路：
 
 ## 下一步
 
-1. 推进 **MVP**：引入辅助指标（优先 Puell / Fear & Greed / Funding / SOPR）增强置信度
-2. 推进 v0.3 回测校准：验证三核心阈值和结论强度映射
-3. 持续优化免费源配额下的稳定性（含缓存预热与拉取节奏）
+1. 优先提升回测数据覆盖率（解决历史端点 429，准备离线快照或更稳定历史数据源）
+2. 在覆盖率达标后推进阈值校准（产出 profile 对比与默认阈值升级建议）
+3. 推进 **MVP**：引入辅助指标（优先 Funding / SOPR / Fear & Greed / Puell）增强置信度
 4. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用
