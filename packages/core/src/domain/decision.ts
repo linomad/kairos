@@ -141,7 +141,7 @@ function decideHoldBias(args: {
   return "继续持有";
 }
 
-export function evaluateV02Decision(input: DecisionInput): DecisionOutput {
+export function evaluateDecision(input: DecisionInput): DecisionOutput {
   const supportingSignals: AnalysisSignal[] = [];
   const contradictingSignals: AnalysisSignal[] = [];
   const { drawdown, mvrv, sma200w, supplyProfit, supplyLoss, price, ath } = input.metrics;
@@ -254,11 +254,6 @@ export function evaluateV02Decision(input: DecisionInput): DecisionOutput {
       );
     } else {
       supplyState = "neutral";
-      addSignal(
-        supportingSignals,
-        "SUPPLYLOSS",
-        `LossShare=${(supplyTrend.lossShare * 100).toFixed(2)}%，30d变化=${(supplyTrend.delta30d * 100).toFixed(2)}pp，处于中性区间。`
-      );
     }
   }
 

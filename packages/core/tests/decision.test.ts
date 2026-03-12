@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MetricSnapshot } from "../src/domain/types";
-import { evaluateV02Decision } from "../src/domain/decision";
+import { evaluateDecision } from "../src/domain/decision";
 
 const isoNow = "2026-03-11T00:00:00.000Z";
 
@@ -20,9 +20,9 @@ function metric(input: Partial<MetricSnapshot> & Pick<MetricSnapshot, "metric" |
   };
 }
 
-describe("evaluateV01Decision", () => {
+describe("evaluateDecision", () => {
   it("returns conservative low-valuation observation when MVRV and SMA200W ratio are low", () => {
-    const result = evaluateV02Decision({
+    const result = evaluateDecision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
@@ -47,10 +47,15 @@ describe("evaluateV01Decision", () => {
     expect(result.buyBias).toBe("可考虑小仓位试探");
     expect(result.holdBias).toBe("暂不建议卖出");
     expect(result.confidence).not.toBe("low");
+    expect(
+      result.supportingSignals.some(
+        (signal) => signal.metric === "SUPPLYLOSS" && signal.message.includes("中性区间")
+      )
+    ).toBe(false);
   });
 
   it("upgrades to v0.3 strong semantics under strict triple-core resonance", () => {
-    const result = evaluateV02Decision({
+    const result = evaluateDecision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
@@ -78,7 +83,7 @@ describe("evaluateV01Decision", () => {
   });
 
   it("suppresses buy bias when supply core contradicts bottom narrative", () => {
-    const result = evaluateV02Decision({
+    const result = evaluateDecision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
@@ -108,7 +113,7 @@ describe("evaluateV01Decision", () => {
   });
 
   it("downgrades confidence to medium when one core metric is unavailable", () => {
-    const result = evaluateV02Decision({
+    const result = evaluateDecision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
@@ -133,7 +138,7 @@ describe("evaluateV01Decision", () => {
   });
 
   it("downgrades confidence to low when both core metrics are unavailable", () => {
-    const result = evaluateV02Decision({
+    const result = evaluateDecision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {

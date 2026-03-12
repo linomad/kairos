@@ -1,4 +1,4 @@
-import { evaluateV02Decision } from "../domain/decision";
+import { evaluateDecision } from "../domain/decision";
 import type {
   AnalyzeResult,
   AssetId,
@@ -6,6 +6,7 @@ import type {
   MetricName,
   MetricSnapshot,
   MetricsResult,
+  ProviderHealth,
   ProvidersCheckResult,
   QueryOptions,
   SingleMetricResult
@@ -116,6 +117,14 @@ function shiftUtcDays(day: string, deltaDays: number): string {
   return toUtcDay(date);
 }
 
+function mvrvStateKey(asset: AssetId): string {
+  return `${asset.toLowerCase()}:bgeometrics:mvrv:state`;
+}
+
+function supplyStateKey(asset: AssetId): string {
+  return `${asset.toLowerCase()}:bgeometrics:supply:state`;
+}
+
 export class CryptoCoreService {
   private readonly now: () => Date;
   private readonly freshness: FreshnessPolicy;
@@ -128,7 +137,7 @@ export class CryptoCoreService {
   async analyze(asset: AssetId, options: QueryOptions = {}): Promise<AnalyzeResult> {
     const metricsResult = await this.getBaseMetrics(asset, options);
 
-    const decision = evaluateV02Decision({
+    const decision = evaluateDecision({
       asset,
       timestamp: metricsResult.timestamp,
       metrics: {
@@ -222,14 +231,20 @@ export class CryptoCoreService {
   }
 
   async providersCheck(): Promise<ProvidersCheckResult> {
-    const [priceHealth, mvrvHealth, supplyHealth] = await Promise.all([
+    const asset: AssetId = "BTC";
+    const nowDate = this.now();
+    const [priceHealth, mvrvHealthRaw, supplyHealthRaw, mvrvState, supplyState] = await Promise.all([
       this.deps.priceAthProvider.checkHealth(),
       this.deps.mvrvProvider.checkHealth(),
-      this.deps.mvrvProvider.checkSupplyHealth()
+      this.deps.mvrvProvider.checkSupplyHealth(),
+      this.deps.cache.read<ProviderRetryState>(mvrvStateKey(asset)),
+      this.deps.cache.read<ProviderRetryState>(supplyStateKey(asset))
     ]);
+    const mvrvHealth = this.applyCooldownState(mvrvHealthRaw, mvrvState, nowDate);
+    const supplyHealth = this.applyCooldownState(supplyHealthRaw, supplyState, nowDate);
 
     return {
-      timestamp: this.now().toISOString(),
+      timestamp: nowDate.toISOString(),
       checks: [priceHealth, mvrvHealth, supplyHealth]
     };
   }
@@ -351,7 +366,7 @@ export class CryptoCoreService {
     options: QueryOptions
   ): Promise<MetricSnapshot | undefined> {
     const cacheKey = `${asset.toLowerCase()}:bgeometrics:mvrv`;
-    const stateKey = `${asset.toLowerCase()}:bgeometrics:mvrv:state`;
+    const stateKey = mvrvStateKey(asset);
     const cached = options.forceRefresh ? null : await this.deps.cache.read<ProviderMetricPoint>(cacheKey);
     const cachedAgeHours = cached
       ? freshnessHours(nowDate, cached.cachedAt)
@@ -559,7 +574,7 @@ export class CryptoCoreService {
     | undefined
   > {
     const cacheKey = `${asset.toLowerCase()}:bgeometrics:supply`;
-    const stateKey = `${asset.toLowerCase()}:bgeometrics:supply:state`;
+    const stateKey = supplyStateKey(asset);
     const cached = options.forceRefresh ? null : await this.deps.cache.read<SupplyCachePayload>(cacheKey);
     const cachedAgeHours = cached
       ? freshnessHours(nowDate, cached.cachedAt)
@@ -831,5 +846,30 @@ export class CryptoCoreService {
     ) {
       warnings.add("SUPPLY data is older than 7 days and should not drive strong conclusions.");
     }
+  }
+
+  private applyCooldownState(
+    check: ProviderHealth,
+    retryState: { cachedAt: string; value: ProviderRetryState } | null,
+    nowDate: Date
+  ): ProviderHealth {
+    const nextRetryAt = retryState?.value.nextRetryAt;
+    if (!nextRetryAt) {
+      return check;
+    }
+
+    const retryAtMs = new Date(nextRetryAt).getTime();
+    if (!Number.isFinite(retryAtMs) || retryAtMs <= nowDate.getTime()) {
+      return check;
+    }
+
+    const cooldownMessage = `cooldown until ${nextRetryAt}`;
+    const message = check.message ? `${check.message}; ${cooldownMessage}` : cooldownMessage;
+
+    return {
+      ...check,
+      status: check.status === "down" ? "down" : "degraded",
+      message
+    };
   }
 }

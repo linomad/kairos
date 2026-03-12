@@ -1,5 +1,17 @@
 # CLI 规格草案
 
+## 当前实现范围（MVP0.3）
+
+已实现命令：
+- `analyze`
+- `metrics`
+- `metric <name>`
+- `providers check`
+
+未实现命令不会在本节作为“当前能力”展示。
+
+---
+
 ## 建议命令名
 
 优先候选：`crypto-cli`
@@ -17,8 +29,6 @@
 ```bash
 crypto analyze --asset BTC
 crypto analyze --json
-crypto analyze --format markdown
-crypto analyze --with DRAWDOWN,MVRV,SMA200W
 ```
 
 ### 输出字段（建议）
@@ -47,7 +57,6 @@ crypto analyze --with DRAWDOWN,MVRV,SMA200W
 ```bash
 crypto metrics --asset BTC
 crypto metrics --json
-crypto metrics --verbose
 ```
 
 ---
@@ -63,59 +72,35 @@ crypto metric MVRV --asset BTC
 crypto metric SMA200W --asset BTC
 crypto metric ma200w --asset BTC
 crypto metric drawdown --asset BTC
-crypto metric fear-greed --asset BTC
 ```
 
 ---
 
-## 4. report
-
-生成适合外部推送的格式化报告。
-
-### 示例
-
-```bash
-crypto report --asset BTC --format markdown
-crypto report --asset BTC --format text
-crypto report --asset BTC --format json
-```
-
----
-
-## 5. providers
+## 4. providers
 
 查看 provider 列表和状态。
 
 ### 示例
 
 ```bash
-crypto providers list
 crypto providers check
 ```
 
 ---
 
-## 6. config
+## 规划中命令（未实现）
 
-管理配置。
+- `report`
+- `providers list`
+- `config`
+- `backtest`
 
-### 示例
+以下示例仅用于未来规划，不代表当前可执行：
 
 ```bash
-crypto config init
+crypto report --asset BTC --format markdown
+crypto providers list
 crypto config show
-crypto config validate
-```
-
----
-
-## 7. backtest（未来）
-
-对结论模型做历史回测。
-
-### 示例
-
-```bash
 crypto backtest --asset BTC --from 2020-01-01 --to 2026-01-01
 ```
 

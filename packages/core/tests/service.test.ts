@@ -246,6 +246,36 @@ describe("CryptoCoreService", () => {
     expect(called).toBe(1);
   });
 
+  it("marks provider checks as degraded while fetch cooldown is active", async () => {
+    const cacheDir = await makeTempDir();
+    const cache = new FileCacheStore(cacheDir);
+
+    await cache.write("btc:bgeometrics:mvrv:state", {
+      nextRetryAt: "2026-03-11T02:00:00.000Z",
+      lastFailureReason: "HTTP 429"
+    });
+    await cache.write("btc:bgeometrics:supply:state", {
+      nextRetryAt: "2026-03-11T02:00:00.000Z",
+      lastFailureReason: "HTTP 429"
+    });
+
+    const service = new CryptoCoreService({
+      cache,
+      priceAthProvider: createPriceAthProvider(),
+      mvrvProvider: createMvrvProvider(),
+      now: () => new Date("2026-03-11T01:00:00.000Z")
+    });
+
+    const result = await service.providersCheck();
+    const mvrvCheck = result.checks.find((item) => item.metric === "MVRV");
+    const supplyCheck = result.checks.find((item) => item.metric === "SUPPLYLOSS");
+
+    expect(mvrvCheck?.status).toBe("degraded");
+    expect(mvrvCheck?.message).toContain("cooldown");
+    expect(supplyCheck?.status).toBe("degraded");
+    expect(supplyCheck?.message).toContain("cooldown");
+  });
+
   it("uses fresh SMA200W cache first without calling provider", async () => {
     const cacheDir = await makeTempDir();
     const cache = new FileCacheStore(cacheDir);
