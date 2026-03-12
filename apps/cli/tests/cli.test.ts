@@ -50,6 +50,74 @@ function createServices(): CliServices {
           latencyMs: 10
         }
       ]
+    }),
+    runBacktest: async () => ({
+      asset: "BTC",
+      profile: "v0.3",
+      generatedAt: "2026-03-11T00:00:00.000Z",
+      from: "2020-01-01",
+      to: "2020-12-31",
+      totalDays: 366,
+      evaluatedDays: 366,
+      fullCoreDays: 300,
+      coverageRatio: 0.82,
+      missingCoreDays: 66,
+      warnings: [],
+      distributions: {
+        marketPosition: {
+          高位区: 10,
+          中性区: 200,
+          中性偏低区: 80,
+          低估观察区: 40,
+          底部构建区: 36
+        },
+        buyBias: {
+          不建议买入: 20,
+          可以开始观察: 210,
+          可考虑小仓位试探: 90,
+          可考虑分批布局: 46
+        },
+        holdBias: {
+          继续持有: 220,
+          谨慎持有: 40,
+          暂不建议卖出: 106
+        },
+        confidence: {
+          high: 240,
+          medium: 100,
+          low: 26
+        }
+      },
+      forwardReturns: [
+        {
+          windowDays: 30,
+          samples: 300,
+          avgReturnPct: 3.2,
+          medianReturnPct: 2.1,
+          positiveRate: 0.62,
+          minReturnPct: -12.5,
+          maxReturnPct: 18.9
+        },
+        {
+          windowDays: 90,
+          samples: 260,
+          avgReturnPct: 8.2,
+          medianReturnPct: 7.1,
+          positiveRate: 0.68,
+          minReturnPct: -22.5,
+          maxReturnPct: 34.9
+        },
+        {
+          windowDays: 180,
+          samples: 180,
+          avgReturnPct: 16.4,
+          medianReturnPct: 14.3,
+          positiveRate: 0.72,
+          minReturnPct: -31.5,
+          maxReturnPct: 58.9
+        }
+      ],
+      maxDrawdownPct: -54.2
     })
   };
 }
@@ -163,5 +231,59 @@ describe("runCli", () => {
     );
 
     expect(code).not.toBe(0);
+  });
+
+  it("runs backtest command and renders JSON output", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      [
+        "backtest",
+        "--asset",
+        "BTC",
+        "--from",
+        "2020-01-01",
+        "--to",
+        "2020-12-31",
+        "--profile",
+        "v0.3",
+        "--json"
+      ],
+      {
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line)
+      },
+      createServices()
+    );
+
+    expect(code).toBe(0);
+    expect(err).toHaveLength(0);
+
+    const payload = JSON.parse(out.join("\n"));
+    expect(payload.asset).toBe("BTC");
+    expect(payload.profile).toBe("v0.3");
+    expect(payload.forwardReturns).toHaveLength(3);
+  });
+
+  it("returns non-zero for invalid backtest range", async () => {
+    const code = await runCli(
+      [
+        "backtest",
+        "--asset",
+        "BTC",
+        "--from",
+        "2020-01-02",
+        "--to",
+        "2020-01-01"
+      ],
+      {
+        stdout: () => undefined,
+        stderr: () => undefined
+      },
+      createServices()
+    );
+
+    expect(code).toBe(1);
   });
 });

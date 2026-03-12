@@ -19,7 +19,7 @@
 
 - `apps/cli`：CLI shell
 - `packages/core`：领域模型、provider、规则引擎
-- 已支持命令：`analyze`、`metrics`、`metric`、`providers check`
+- 已支持命令：`analyze`、`metrics`、`metric`、`providers check`、`backtest`
 - 已完成核心升级：`MVRV + SMA200W + Supply in Profit/Loss` 三核心判断
 - 已完成命名统一：指标 canonical 采用大写缩写风格（如 `MVRV`、`SMA200W`、`SUPPLYPROFIT`、`SUPPLYLOSS`）
 - 已支持第三核心 CLI 别名：
@@ -43,6 +43,7 @@ pnpm install
 pnpm -r test
 pnpm --filter @crypto/cli dev analyze --asset BTC --json
 pnpm --filter @crypto/cli dev providers check --json
+pnpm --filter @crypto/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-03-12 --json
 ```
 
 ## 项目定位

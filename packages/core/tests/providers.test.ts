@@ -60,6 +60,40 @@ describe("providers mapping", () => {
     expect(result.effectiveAt).toBe("2026-03-10T00:00:00.000Z");
   });
 
+  it("maps BGeometrics range payload to mvrv series", async () => {
+    const provider = new BGeometricsMvrvProvider({
+      httpClient: {
+        async getJson<T>() {
+          return [
+            { d: "2026-03-08", unixTs: 1772928000, mvrv: "1.12" },
+            { d: "2026-03-09", unixTs: 1773014400, mvrv: "1.09" }
+          ] as T;
+        }
+      },
+      baseUrl: "https://bitcoin-data.com"
+    });
+
+    const result = await provider.fetchMvrvSeries("BTC", {
+      startDay: "2026-03-08",
+      endDay: "2026-03-09"
+    });
+
+    expect(result).toEqual([
+      {
+        day: "2026-03-08",
+        value: 1.12,
+        effectiveAt: "2026-03-08T00:00:00.000Z",
+        source: "bgeometrics"
+      },
+      {
+        day: "2026-03-09",
+        value: 1.09,
+        effectiveAt: "2026-03-09T00:00:00.000Z",
+        source: "bgeometrics"
+      }
+    ]);
+  });
+
   it("maps CoinGecko market chart to SMA200W", async () => {
     const provider = new CoinGeckoPriceAthProvider({
       httpClient: mockHttpClient,
@@ -133,6 +167,61 @@ describe("providers mapping", () => {
     expect(result.value).toBeCloseTo(1300.5);
     expect(result.effectiveAt).toBe("1970-01-01T00:00:02.000Z");
     expect(result.source).toBe("binance");
+  });
+
+  it("falls back to Binance for daily close series when CoinGecko range is restricted", async () => {
+    const provider = new CoinGeckoPriceAthProvider({
+      httpClient: {
+        async getJson<T>(url: string): Promise<T> {
+          if (url.includes("market_chart/range")) {
+            return {
+              status: {
+                error_code: 10012,
+                error_message: "restricted historical range"
+              }
+            } as T;
+          }
+
+          return Array.from({ length: 5 }, (_, index) => [
+            Date.UTC(2026, 2, 1 + index),
+            "0",
+            "0",
+            "0",
+            String(100 + index),
+            "0",
+            Date.UTC(2026, 2, 1 + index)
+          ]) as T;
+        }
+      },
+      baseUrl: "https://api.coingecko.com/api/v3",
+      binanceBaseUrl: "https://api.binance.com"
+    });
+
+    const result = await provider.fetchDailyCloseSeries("BTC", {
+      startDay: "2026-03-01",
+      endDay: "2026-03-03"
+    });
+
+    expect(result).toEqual([
+      {
+        day: "2026-03-01",
+        close: 100,
+        effectiveAt: "2026-03-01T00:00:00.000Z",
+        source: "binance"
+      },
+      {
+        day: "2026-03-02",
+        close: 101,
+        effectiveAt: "2026-03-02T00:00:00.000Z",
+        source: "binance"
+      },
+      {
+        day: "2026-03-03",
+        close: 102,
+        effectiveAt: "2026-03-03T00:00:00.000Z",
+        source: "binance"
+      }
+    ]);
   });
 
   it("maps supply-profit/loss series and aligns by day intersection", async () => {

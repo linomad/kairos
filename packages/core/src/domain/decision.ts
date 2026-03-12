@@ -5,13 +5,10 @@ import type {
   DecisionOutput,
   MarketPosition,
   BuyBias,
-  HoldBias
+  HoldBias,
+  ThresholdProfile
 } from "./types";
-
-const SUPPLY_SUPPORT_LOSS_SHARE = 0.52;
-const SUPPLY_SUPPORT_DELTA = 0.01;
-const SUPPLY_CONTRADICT_LOSS_SHARE = 0.45;
-const SUPPLY_CONTRADICT_DELTA = -0.01;
+import { getThresholdProfile } from "./thresholdProfile";
 
 type SupplySignalState = "supporting" | "neutral" | "contradicting" | "missing";
 
@@ -38,17 +35,18 @@ function decideMarketPosition(args: {
   drawdown: number;
   supplyState: SupplySignalState;
   isTripleCoreResonance: boolean;
+  thresholds: ThresholdProfile;
 }): MarketPosition {
-  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance } = args;
+  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance, thresholds } = args;
   const hasHeatSignal =
-    (mvrv !== undefined && mvrv > 2.0) ||
-    (priceToSma200w !== undefined && priceToSma200w > 1.3) ||
+    (mvrv !== undefined && mvrv > thresholds.decision.mvrv.heat) ||
+    (priceToSma200w !== undefined && priceToSma200w > thresholds.decision.priceToSma200w.heat) ||
     supplyState === "contradicting";
   const hasLowValuationDualCore =
     mvrv !== undefined &&
     priceToSma200w !== undefined &&
-    mvrv < 1.0 &&
-    priceToSma200w < 0.9;
+    mvrv < thresholds.decision.mvrv.lowValuation &&
+    priceToSma200w < thresholds.decision.priceToSma200w.lowValuation;
 
   if (hasHeatSignal) {
     return "高位区";
@@ -58,12 +56,15 @@ function decideMarketPosition(args: {
     return "底部构建区";
   }
 
-  if (hasLowValuationDualCore && drawdown <= -60) {
+  if (hasLowValuationDualCore && drawdown <= thresholds.decision.drawdown.deep) {
     return "低估观察区";
   }
 
   if (mvrv !== undefined && priceToSma200w !== undefined) {
-    if (mvrv < 1.2 && priceToSma200w < 1.05) {
+    if (
+      mvrv < thresholds.decision.mvrv.lowValuationObservation &&
+      priceToSma200w < thresholds.decision.priceToSma200w.lowValuationObservation
+    ) {
       return "中性偏低区";
     }
 
@@ -71,10 +72,10 @@ function decideMarketPosition(args: {
   }
 
   if (mvrv === undefined && priceToSma200w === undefined) {
-    return drawdown <= -60 ? "中性偏低区" : "中性区";
+    return drawdown <= thresholds.decision.drawdown.deep ? "中性偏低区" : "中性区";
   }
 
-  return drawdown <= -60 ? "中性偏低区" : "中性区";
+  return drawdown <= thresholds.decision.drawdown.deep ? "中性偏低区" : "中性区";
 }
 
 function decideBuyBias(args: {
@@ -83,11 +84,12 @@ function decideBuyBias(args: {
   drawdown: number;
   supplyState: SupplySignalState;
   isTripleCoreResonance: boolean;
+  thresholds: ThresholdProfile;
 }): BuyBias {
-  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance } = args;
+  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance, thresholds } = args;
   const hasHeatSignal =
-    (mvrv !== undefined && mvrv > 2.0) ||
-    (priceToSma200w !== undefined && priceToSma200w > 1.3) ||
+    (mvrv !== undefined && mvrv > thresholds.decision.mvrv.heat) ||
+    (priceToSma200w !== undefined && priceToSma200w > thresholds.decision.priceToSma200w.heat) ||
     supplyState === "contradicting";
 
   if (hasHeatSignal) {
@@ -101,9 +103,9 @@ function decideBuyBias(args: {
   if (
     mvrv !== undefined &&
     priceToSma200w !== undefined &&
-    mvrv < 1.0 &&
-    priceToSma200w < 0.9 &&
-    drawdown <= -60
+    mvrv < thresholds.decision.mvrv.lowValuation &&
+    priceToSma200w < thresholds.decision.priceToSma200w.lowValuation &&
+    drawdown <= thresholds.decision.drawdown.deep
   ) {
     return "可考虑小仓位试探";
   }
@@ -117,9 +119,13 @@ function decideHoldBias(args: {
   drawdown: number;
   supplyState: SupplySignalState;
   isTripleCoreResonance: boolean;
+  thresholds: ThresholdProfile;
 }): HoldBias {
-  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance } = args;
-  if ((mvrv !== undefined && mvrv > 2.5) || (priceToSma200w !== undefined && priceToSma200w > 1.45)) {
+  const { mvrv, priceToSma200w, drawdown, supplyState, isTripleCoreResonance, thresholds } = args;
+  if (
+    (mvrv !== undefined && mvrv > thresholds.decision.mvrv.holdCaution) ||
+    (priceToSma200w !== undefined && priceToSma200w > thresholds.decision.priceToSma200w.holdCaution)
+  ) {
     return "谨慎持有";
   }
 
@@ -131,9 +137,9 @@ function decideHoldBias(args: {
     isTripleCoreResonance ||
     (mvrv !== undefined &&
       priceToSma200w !== undefined &&
-      mvrv < 1.0 &&
-      priceToSma200w < 0.9 &&
-      drawdown <= -60)
+      mvrv < thresholds.decision.mvrv.lowValuation &&
+      priceToSma200w < thresholds.decision.priceToSma200w.lowValuation &&
+      drawdown <= thresholds.decision.drawdown.deep)
   ) {
     return "暂不建议卖出";
   }
@@ -141,7 +147,11 @@ function decideHoldBias(args: {
   return "继续持有";
 }
 
-export function evaluateDecision(input: DecisionInput): DecisionOutput {
+export function evaluateDecision(
+  input: DecisionInput,
+  options: { thresholds?: ThresholdProfile } = {}
+): DecisionOutput {
+  const thresholds = options.thresholds ?? getThresholdProfile("v0.3");
   const supportingSignals: AnalysisSignal[] = [];
   const contradictingSignals: AnalysisSignal[] = [];
   const { drawdown, mvrv, sma200w, supplyProfit, supplyLoss, price, ath } = input.metrics;
@@ -174,11 +184,11 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
       addSignal(contradictingSignals, "MVRV", "MVRV 数据超过 7 天，不用于强结论。", "warning");
     }
 
-    if (mvrvValue !== undefined && mvrvValue < 1.2) {
+    if (mvrvValue !== undefined && mvrvValue < thresholds.decision.mvrv.lowValuationObservation) {
       addSignal(supportingSignals, "MVRV", `MVRV=${mvrvValue.toFixed(2)}，估值处于偏低区间。`);
     }
 
-    if (mvrvValue !== undefined && mvrvValue > 2.0) {
+    if (mvrvValue !== undefined && mvrvValue > thresholds.decision.mvrv.heat) {
       addSignal(contradictingSignals, "MVRV", `MVRV=${mvrvValue.toFixed(2)}，不支持低位结论。`, "warning");
     }
   }
@@ -193,7 +203,7 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
       addSignal(contradictingSignals, "SMA200W", "SMA200W 数据存在延迟或回退缓存降级。", "warning");
     }
 
-    if (priceToSma200w !== undefined && priceToSma200w < 0.9) {
+    if (priceToSma200w !== undefined && priceToSma200w < thresholds.decision.priceToSma200w.lowValuation) {
       addSignal(
         supportingSignals,
         "SMA200W",
@@ -201,7 +211,7 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
       );
     }
 
-    if (priceToSma200w !== undefined && priceToSma200w > 1.3) {
+    if (priceToSma200w !== undefined && priceToSma200w > thresholds.decision.priceToSma200w.heat) {
       addSignal(
         contradictingSignals,
         "SMA200W",
@@ -232,8 +242,8 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
     }
 
     if (
-      supplyTrend.lossShare >= SUPPLY_SUPPORT_LOSS_SHARE &&
-      supplyTrend.delta30d >= SUPPLY_SUPPORT_DELTA
+      supplyTrend.lossShare >= thresholds.decision.supply.supportLossShare &&
+      supplyTrend.delta30d >= thresholds.decision.supply.supportDelta30d
     ) {
       supplyState = "supporting";
       addSignal(
@@ -242,8 +252,8 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
         `LossShare=${(supplyTrend.lossShare * 100).toFixed(2)}%，30d变化=${(supplyTrend.delta30d * 100).toFixed(2)}pp，支持悲观/投降结构。`
       );
     } else if (
-      supplyTrend.lossShare <= SUPPLY_CONTRADICT_LOSS_SHARE &&
-      supplyTrend.delta30d <= SUPPLY_CONTRADICT_DELTA
+      supplyTrend.lossShare <= thresholds.decision.supply.contradictLossShare &&
+      supplyTrend.delta30d <= thresholds.decision.supply.contradictDelta30d
     ) {
       supplyState = "contradicting";
       addSignal(
@@ -267,40 +277,43 @@ export function evaluateDecision(input: DecisionInput): DecisionOutput {
     confidence = "medium";
   }
 
-  if (drawdown.value <= -60) {
+  if (drawdown.value <= thresholds.decision.drawdown.deep) {
     addSignal(supportingSignals, "DRAWDOWN", `回撤 ${drawdown.value.toFixed(2)}%，处于深度回撤背景。`);
-  } else if (drawdown.value > -40) {
+  } else if (drawdown.value > thresholds.decision.drawdown.shallow) {
     addSignal(contradictingSignals, "DRAWDOWN", `回撤 ${drawdown.value.toFixed(2)}%，低位背景证据有限。`, "warning");
   }
 
   const isTripleCoreResonance =
     mvrvValue !== undefined &&
-    mvrvValue < 1.0 &&
+    mvrvValue < thresholds.decision.mvrv.lowValuation &&
     priceToSma200w !== undefined &&
-    priceToSma200w < 0.9 &&
+    priceToSma200w < thresholds.decision.priceToSma200w.lowValuation &&
     supplyState === "supporting" &&
-    drawdown.value <= -60;
+    drawdown.value <= thresholds.decision.drawdown.deep;
 
   const marketPosition = decideMarketPosition({
     mvrv: mvrvValue,
     priceToSma200w,
     drawdown: drawdown.value,
     supplyState,
-    isTripleCoreResonance
+    isTripleCoreResonance,
+    thresholds
   });
   const buyBias = decideBuyBias({
     mvrv: mvrvValue,
     priceToSma200w,
     drawdown: drawdown.value,
     supplyState,
-    isTripleCoreResonance
+    isTripleCoreResonance,
+    thresholds
   });
   const holdBias = decideHoldBias({
     mvrv: mvrvValue,
     priceToSma200w,
     drawdown: drawdown.value,
     supplyState,
-    isTripleCoreResonance
+    isTripleCoreResonance,
+    thresholds
   });
 
   const summary = `市场位置: ${marketPosition}; 买入倾向: ${buyBias}; 持仓倾向: ${holdBias}; 置信度: ${confidence}.`;

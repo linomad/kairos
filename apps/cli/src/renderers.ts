@@ -1,5 +1,6 @@
 import type {
   AnalyzeResult,
+  BacktestResult,
   MetricSnapshot,
   MetricsResult,
   ProvidersCheckResult,
@@ -94,6 +95,39 @@ export function renderProvidersCheckText(result: ProvidersCheckResult): string {
     lines.push(
       `  - ${check.provider}/${check.metric}: ${check.status} (${check.latencyMs}ms)${details}`
     );
+  }
+
+  return lines.join("\n");
+}
+
+export function renderBacktestText(result: BacktestResult): string {
+  const lines = [
+    `asset: ${result.asset}`,
+    `profile: ${result.profile}`,
+    `range: ${result.from} -> ${result.to}`,
+    `generatedAt: ${result.generatedAt}`,
+    `coverage: ${(result.coverageRatio * 100).toFixed(2)}% (${result.fullCoreDays}/${result.evaluatedDays})`,
+    `missingCoreDays: ${result.missingCoreDays}`,
+    `maxDrawdownPct: ${result.maxDrawdownPct.toFixed(2)}%`,
+    "distributions:",
+    `  marketPosition: ${JSON.stringify(result.distributions.marketPosition)}`,
+    `  buyBias: ${JSON.stringify(result.distributions.buyBias)}`,
+    `  holdBias: ${JSON.stringify(result.distributions.holdBias)}`,
+    `  confidence: ${JSON.stringify(result.distributions.confidence)}`,
+    "forwardReturns:"
+  ];
+
+  for (const item of result.forwardReturns) {
+    lines.push(
+      `  - ${item.windowDays}d: samples=${item.samples}, avg=${item.avgReturnPct.toFixed(2)}%, median=${item.medianReturnPct.toFixed(2)}%, positiveRate=${(item.positiveRate * 100).toFixed(2)}%, min=${item.minReturnPct.toFixed(2)}%, max=${item.maxReturnPct.toFixed(2)}%`
+    );
+  }
+
+  if (result.warnings.length > 0) {
+    lines.push("warnings:");
+    for (const warning of result.warnings) {
+      lines.push(`  - ${warning}`);
+    }
   }
 
   return lines.join("\n");

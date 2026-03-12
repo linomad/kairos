@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import type { AssetId, ProviderHealth } from "../../domain/types";
 import type { HttpClient } from "../http/httpClient";
-import type { MvrvProvider, ProviderMetricPoint, SupplyProfitLossSeriesPoint } from "./types";
+import type {
+  MvrvProvider,
+  MvrvSeriesPoint,
+  ProviderMetricPoint,
+  SupplyProfitLossSeriesPoint
+} from "./types";
 
 const BGeometricsMvrvSchema = z.object({
   d: z.string(),
@@ -24,6 +29,7 @@ const BGeometricsSupplyLossRowSchema = z.object({
 
 const BGeometricsSupplyProfitSeriesSchema = z.array(BGeometricsSupplyProfitRowSchema);
 const BGeometricsSupplyLossSeriesSchema = z.array(BGeometricsSupplyLossRowSchema);
+const BGeometricsMvrvSeriesSchema = z.array(BGeometricsMvrvSchema);
 
 interface BGeometricsProviderOptions {
   httpClient: HttpClient;
@@ -46,6 +52,27 @@ export class BGeometricsMvrvProvider implements MvrvProvider {
       effectiveAt: new Date(`${parsed.d}T00:00:00.000Z`).toISOString(),
       source: this.name
     };
+  }
+
+  async fetchMvrvSeries(
+    asset: AssetId,
+    range: {
+      startDay: string;
+      endDay: string;
+    }
+  ): Promise<MvrvSeriesPoint[]> {
+    this.assertSupportedAsset(asset);
+
+    const query = `startday=${encodeURIComponent(range.startDay)}&endday=${encodeURIComponent(range.endDay)}`;
+    const response = await this.options.httpClient.getJson<unknown>(`${this.options.baseUrl}/v1/mvrv?${query}`);
+    const parsed = BGeometricsMvrvSeriesSchema.parse(response);
+
+    return parsed.map((item) => ({
+      day: item.d,
+      value: Number(item.mvrv),
+      effectiveAt: new Date(`${item.d}T00:00:00.000Z`).toISOString(),
+      source: this.name
+    }));
   }
 
   async fetchSupplyProfitLossSeries(

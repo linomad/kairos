@@ -7,6 +7,7 @@
 - `metrics`
 - `metric <name>`
 - `providers check`
+- `backtest`
 
 未实现命令不会在本节作为“当前能力”展示。
 
@@ -88,12 +89,24 @@ crypto providers check
 
 ---
 
+## 5. backtest
+
+对历史区间执行日级回测，输出结论分布、覆盖率、前瞻收益统计和风险统计。
+
+### 示例
+
+```bash
+crypto backtest --asset BTC --from 2018-01-01 --to 2026-03-12
+crypto backtest --asset BTC --from 2020-01-01 --to 2020-12-31 --profile v0.3 --json
+```
+
+---
+
 ## 规划中命令（未实现）
 
 - `report`
 - `providers list`
 - `config`
-- `backtest`
 
 以下示例仅用于未来规划，不代表当前可执行：
 
@@ -101,7 +114,6 @@ crypto providers check
 crypto report --asset BTC --format markdown
 crypto providers list
 crypto config show
-crypto backtest --asset BTC --from 2020-01-01 --to 2026-01-01
 ```
 
 ---

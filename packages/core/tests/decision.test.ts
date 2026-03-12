@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MetricSnapshot } from "../src/domain/types";
+import { getThresholdProfile } from "../src/domain/thresholdProfile";
 import { evaluateDecision } from "../src/domain/decision";
 
 const isoNow = "2026-03-11T00:00:00.000Z";
@@ -152,5 +153,45 @@ describe("evaluateDecision", () => {
     expect(result.confidence).toBe("low");
     expect(result.contradictingSignals.some((signal) => signal.message.includes("MVRV"))).toBe(true);
     expect(result.contradictingSignals.some((signal) => signal.message.includes("SMA200W"))).toBe(true);
+  });
+
+  it("accepts injected threshold profile instead of hardcoded thresholds", () => {
+    const input = {
+      asset: "BTC" as const,
+      timestamp: isoNow,
+      metrics: {
+        price: metric({ metric: "PRICE", value: 70000 }),
+        ath: metric({ metric: "ATH", value: 125000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -44 }),
+        mvrv: metric({ metric: "MVRV", value: 1.85 }),
+        sma200w: metric({ metric: "SMA200W", value: 56000 }),
+        supplyProfit: metric({ metric: "SUPPLYPROFIT", value: 12_000_000 }),
+        supplyLoss: metric({ metric: "SUPPLYLOSS", value: 8_000_000 })
+      },
+      supplyTrend: {
+        lossShare: 0.5,
+        delta30d: 0,
+        windowDays: 30,
+        latestDay: "2026-03-10"
+      },
+      staleDataWarnings: []
+    };
+
+    const defaultResult = evaluateDecision(input);
+
+    const customProfile = {
+      ...getThresholdProfile("v0.3"),
+      decision: {
+        ...getThresholdProfile("v0.3").decision,
+        mvrv: {
+          ...getThresholdProfile("v0.3").decision.mvrv,
+          heat: 1.8
+        }
+      }
+    };
+    const customResult = evaluateDecision(input, { thresholds: customProfile });
+
+    expect(defaultResult.buyBias).toBe("可以开始观察");
+    expect(customResult.buyBias).toBe("不建议买入");
   });
 });

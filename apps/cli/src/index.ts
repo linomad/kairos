@@ -4,8 +4,11 @@ import {
   getMetric as coreGetMetric,
   getMetrics as coreGetMetrics,
   providersCheck as coreProvidersCheck,
+  runBacktest as coreRunBacktest,
   type AnalyzeResult,
   type AssetId,
+  type BacktestResult,
+  type ThresholdProfileId,
   type MetricName,
   type MetricsResult,
   type ProvidersCheckResult,
@@ -14,6 +17,7 @@ import {
 
 import {
   renderAnalyzeText,
+  renderBacktestText,
   renderMetricsText,
   renderProvidersCheckText,
   renderSingleMetricText
@@ -24,6 +28,14 @@ export interface CliServices {
   getMetrics: (asset: AssetId) => Promise<MetricsResult>;
   getMetric: (asset: AssetId, metricName: MetricName) => Promise<SingleMetricResult>;
   providersCheck: () => Promise<ProvidersCheckResult>;
+  runBacktest: (
+    asset: AssetId,
+    options: {
+      from: string;
+      to: string;
+      profile?: ThresholdProfileId;
+    }
+  ) => Promise<BacktestResult>;
 }
 
 export interface CliIO {
@@ -35,7 +47,8 @@ const defaultServices: CliServices = {
   analyze: coreAnalyze,
   getMetrics: coreGetMetrics,
   getMetric: coreGetMetric,
-  providersCheck: coreProvidersCheck
+  providersCheck: coreProvidersCheck,
+  runBacktest: coreRunBacktest
 };
 
 function normalizeAsset(value: string): AssetId {
@@ -81,6 +94,27 @@ function printOutput(io: CliIO, payload: unknown, asJson: boolean, renderText: (
   }
 
   io.stdout(renderText());
+}
+
+function assertValidDay(value: string, optionName: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`${optionName} must be in YYYY-MM-DD format.`);
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error(`${optionName} must be a valid date.`);
+  }
+
+  return value;
+}
+
+function normalizeBacktestProfile(value: string): ThresholdProfileId {
+  if (value !== "v0.3") {
+    throw new Error(`Unsupported backtest profile: ${value}`);
+  }
+
+  return value;
 }
 
 export async function runCli(
@@ -140,6 +174,29 @@ export async function runCli(
       const result = await services.providersCheck();
       printOutput(io, result, Boolean(options.json), () => renderProvidersCheckText(result));
     });
+
+  program
+    .command("backtest")
+    .option("--asset <asset>", "asset symbol", "BTC")
+    .requiredOption("--from <day>", "start day (YYYY-MM-DD)")
+    .requiredOption("--to <day>", "end day (YYYY-MM-DD)")
+    .option("--profile <id>", "threshold profile id", "v0.3")
+    .option("--json", "output JSON")
+    .action(
+      async (options: { asset: string; from: string; to: string; profile?: string; json?: boolean }) => {
+        const asset = normalizeAsset(options.asset);
+        const from = assertValidDay(options.from, "--from");
+        const to = assertValidDay(options.to, "--to");
+
+        if (from > to) {
+          throw new Error("--from must be on or before --to.");
+        }
+
+        const profile = normalizeBacktestProfile(options.profile ?? "v0.3");
+        const result = await services.runBacktest(asset, { from, to, profile });
+        printOutput(io, result, Boolean(options.json), () => renderBacktestText(result));
+      }
+    );
 
   try {
     await program.parseAsync(["node", "crypto", ...argv], { from: "node" });

@@ -40,6 +40,9 @@ function createPriceAthProvider(): PriceAthProvider {
         source: "coingecko"
       };
     },
+    async fetchDailyCloseSeries() {
+      return [];
+    },
     async checkHealth() {
       return {
         provider: "coingecko",
@@ -60,6 +63,9 @@ function createMvrvProvider(): MvrvProvider {
         effectiveAt: "2026-03-10T00:00:00.000Z",
         source: "bgeometrics"
       };
+    },
+    async fetchMvrvSeries() {
+      return [];
     },
     async fetchSupplyProfitLossSeries() {
       return [

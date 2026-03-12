@@ -1,7 +1,12 @@
 import { evaluateDecision } from "../domain/decision";
+import { getThresholdProfile } from "../domain/thresholdProfile";
 import type {
   AnalyzeResult,
   AssetId,
+  BacktestDistributions,
+  BacktestForwardReturnStats,
+  BacktestOptions,
+  BacktestResult,
   ConfidenceLevel,
   MetricName,
   MetricSnapshot,
@@ -12,7 +17,14 @@ import type {
   SingleMetricResult
 } from "../domain/types";
 import type { CacheStore } from "../infrastructure/cache/fileCache";
-import type { MvrvProvider, PriceAthProvider, ProviderMetricPoint } from "../infrastructure/providers/types";
+import type {
+  DailyClosePoint,
+  MvrvSeriesPoint,
+  MvrvProvider,
+  PriceAthProvider,
+  ProviderMetricPoint,
+  SupplyProfitLossSeriesPoint
+} from "../infrastructure/providers/types";
 
 export interface FreshnessPolicy {
   priceHours: number;
@@ -82,6 +94,13 @@ interface SupplyCachePayload {
   latestDay: string;
 }
 
+interface BacktestDateRange {
+  from: string;
+  to: string;
+}
+
+const BACKTEST_FORWARD_WINDOWS: Array<30 | 90 | 180> = [30, 90, 180];
+
 function isRateLimitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
   return message.includes("429") || message.includes("rate limit");
@@ -115,6 +134,42 @@ function shiftUtcDays(day: string, deltaDays: number): string {
   const date = new Date(`${day}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + deltaDays);
   return toUtcDay(date);
+}
+
+function parseUtcDay(day: string): Date {
+  const parsed = new Date(`${day}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || toUtcDay(parsed) !== day) {
+    throw new Error(`Invalid UTC day format: ${day}. Expected YYYY-MM-DD.`);
+  }
+  return parsed;
+}
+
+function resolveBacktestRange(nowDate: Date, options: BacktestOptions): BacktestDateRange {
+  const defaultFrom = "2018-01-01";
+  const from = options.from ?? defaultFrom;
+  const to = options.to ?? toUtcDay(nowDate);
+
+  const fromDate = parseUtcDay(from);
+  const toDate = parseUtcDay(to);
+  if (fromDate.getTime() > toDate.getTime()) {
+    throw new Error(`Invalid backtest range: from (${from}) must be on or before to (${to}).`);
+  }
+
+  return { from, to };
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+
+  const sorted = [...values].sort((left, right) => left - right);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) {
+    return (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  return sorted[mid];
 }
 
 function mvrvStateKey(asset: AssetId): string {
@@ -246,6 +301,252 @@ export class CryptoCoreService {
     return {
       timestamp: nowDate.toISOString(),
       checks: [priceHealth, mvrvHealth, supplyHealth]
+    };
+  }
+
+  async runBacktest(asset: AssetId, options: BacktestOptions = {}): Promise<BacktestResult> {
+    assertSupportedAsset(asset);
+
+    const nowDate = this.now();
+    const range = resolveBacktestRange(nowDate, options);
+    const profile = getThresholdProfile(options.profile ?? "v0.3");
+    const maxForwardWindow = Math.max(...BACKTEST_FORWARD_WINDOWS);
+    const latestDay = toUtcDay(nowDate);
+    const closeFetchEndCandidate = shiftUtcDays(range.to, maxForwardWindow);
+    const closeFetchEnd = closeFetchEndCandidate <= latestDay ? closeFetchEndCandidate : latestDay;
+    const warnings = new Set<string>();
+
+    const closeSeriesRaw = await this.deps.priceAthProvider.fetchDailyCloseSeries(asset, {
+      startDay: shiftUtcDays(range.from, -1399),
+      endDay: closeFetchEnd
+    });
+
+    let mvrvSeriesRaw: MvrvSeriesPoint[] = [];
+    try {
+      mvrvSeriesRaw = await this.deps.mvrvProvider.fetchMvrvSeries(asset, {
+        startDay: range.from,
+        endDay: range.to
+      });
+    } catch (error) {
+      warnings.add(`MVRV series unavailable in backtest: ${String(error)}`);
+    }
+
+    let supplySeriesRaw: SupplyProfitLossSeriesPoint[] = [];
+    try {
+      supplySeriesRaw = await this.deps.mvrvProvider.fetchSupplyProfitLossSeries(asset, {
+        startDay: shiftUtcDays(range.from, -(this.freshness.supplyTrendWindowDays - 1)),
+        endDay: range.to
+      });
+    } catch (error) {
+      warnings.add(`SUPPLY series unavailable in backtest: ${String(error)}`);
+    }
+
+    const closeSeries = this.sortDailyCloseSeries(closeSeriesRaw);
+    const mvrvByDay = new Map(mvrvSeriesRaw.map((item) => [item.day, item]));
+    const supplySeries = this.sortSupplySeries(supplySeriesRaw);
+    const supplyByDay = new Map(supplySeries.map((item) => [item.day, item]));
+
+    const closeByDay = new Map(closeSeries.map((item) => [item.day, item.close]));
+    const evaluationDays = closeSeries.filter((item) => item.day >= range.from && item.day <= range.to);
+
+    if (evaluationDays.length === 0) {
+      throw new Error(`No close-price points are available for backtest range ${range.from} -> ${range.to}.`);
+    }
+
+    const distributions = this.createBacktestDistributions();
+    const forwardReturnsMap = new Map<30 | 90 | 180, number[]>(
+      BACKTEST_FORWARD_WINDOWS.map((window) => [window, []])
+    );
+
+    let runningAth = 0;
+    let runningSmaSum = 0;
+    const rollingSmaWindow: number[] = [];
+    let maxDrawdownPct = 0;
+    let fullCoreDays = 0;
+    let evaluatedDays = 0;
+    let missingMvrvDays = 0;
+    let missingSmaDays = 0;
+    let missingSupplyDays = 0;
+
+    let supplyCursor = 0;
+    const supplyWindow: SupplyProfitLossSeriesPoint[] = [];
+
+    for (const closePoint of closeSeries) {
+      const day = closePoint.day;
+      const close = closePoint.close;
+
+      runningAth = Math.max(runningAth, close);
+      rollingSmaWindow.push(close);
+      runningSmaSum += close;
+      if (rollingSmaWindow.length > 1400) {
+        const removed = rollingSmaWindow.shift() ?? 0;
+        runningSmaSum -= removed;
+      }
+
+      while (supplyCursor < supplySeries.length && supplySeries[supplyCursor].day <= day) {
+        const point = supplySeries[supplyCursor];
+        if (point.supplyProfit + point.supplyLoss > 0) {
+          supplyWindow.push(point);
+        }
+        supplyCursor += 1;
+      }
+
+      const supplyWindowStartDay = shiftUtcDays(day, -(this.freshness.supplyTrendWindowDays - 1));
+      while (supplyWindow.length > 0 && supplyWindow[0].day < supplyWindowStartDay) {
+        supplyWindow.shift();
+      }
+
+      if (day < range.from || day > range.to) {
+        continue;
+      }
+
+      evaluatedDays += 1;
+
+      const fetchedAt = nowDate.toISOString();
+      const priceSnapshot = this.createBacktestMetricSnapshot({
+        asset,
+        metric: "PRICE",
+        value: close,
+        day,
+        source: closePoint.source,
+        fetchedAt
+      });
+      const athSnapshot = this.createBacktestMetricSnapshot({
+        asset,
+        metric: "ATH",
+        value: runningAth,
+        day,
+        source: closePoint.source,
+        fetchedAt
+      });
+      const drawdownSnapshot = this.buildDrawdown(asset, fetchedAt, priceSnapshot, athSnapshot);
+      maxDrawdownPct = Math.min(maxDrawdownPct, drawdownSnapshot.value);
+
+      const mvrvPoint = mvrvByDay.get(day);
+      const mvrvSnapshot = mvrvPoint
+        ? this.createBacktestMetricSnapshot({
+            asset,
+            metric: "MVRV",
+            value: mvrvPoint.value,
+            day,
+            source: mvrvPoint.source,
+            fetchedAt
+          })
+        : undefined;
+
+      const sma200wSnapshot = rollingSmaWindow.length >= 1400
+        ? this.createBacktestMetricSnapshot({
+            asset,
+            metric: "SMA200W",
+            value: runningSmaSum / 1400,
+            day,
+            source: closePoint.source,
+            fetchedAt
+          })
+        : undefined;
+
+      const supplyPoint = supplyByDay.get(day);
+      const hasValidSupplyPoint = supplyPoint !== undefined && (supplyPoint.supplyProfit + supplyPoint.supplyLoss) > 0;
+      const supplyProfitSnapshot = hasValidSupplyPoint
+        ? this.createBacktestMetricSnapshot({
+            asset,
+            metric: "SUPPLYPROFIT",
+            value: supplyPoint.supplyProfit,
+            day,
+            source: supplyPoint.source,
+            fetchedAt
+          })
+        : undefined;
+      const supplyLossSnapshot = hasValidSupplyPoint
+        ? this.createBacktestMetricSnapshot({
+            asset,
+            metric: "SUPPLYLOSS",
+            value: supplyPoint.supplyLoss,
+            day,
+            source: supplyPoint.source,
+            fetchedAt
+          })
+        : undefined;
+      const supplyTrend = hasValidSupplyPoint && supplyWindow.length >= 2
+        ? this.buildSupplyTrendFromWindow(supplyWindow)
+        : undefined;
+
+      if (!mvrvSnapshot) {
+        missingMvrvDays += 1;
+      }
+      if (!sma200wSnapshot) {
+        missingSmaDays += 1;
+      }
+      if (!(supplyProfitSnapshot && supplyLossSnapshot && supplyTrend)) {
+        missingSupplyDays += 1;
+      }
+
+      if (mvrvSnapshot && sma200wSnapshot && supplyProfitSnapshot && supplyLossSnapshot && supplyTrend) {
+        fullCoreDays += 1;
+      }
+
+      const dayDecision = evaluateDecision(
+        {
+          asset,
+          timestamp: `${day}T00:00:00.000Z`,
+          metrics: {
+            price: priceSnapshot,
+            ath: athSnapshot,
+            drawdown: drawdownSnapshot,
+            mvrv: mvrvSnapshot,
+            sma200w: sma200wSnapshot,
+            supplyProfit: supplyProfitSnapshot,
+            supplyLoss: supplyLossSnapshot
+          },
+          supplyTrend,
+          staleDataWarnings: []
+        },
+        { thresholds: profile }
+      );
+
+      distributions.marketPosition[dayDecision.marketPosition] += 1;
+      distributions.buyBias[dayDecision.buyBias] += 1;
+      distributions.holdBias[dayDecision.holdBias] += 1;
+      distributions.confidence[dayDecision.confidence] += 1;
+
+      for (const window of BACKTEST_FORWARD_WINDOWS) {
+        const targetDay = shiftUtcDays(day, window);
+        const targetClose = closeByDay.get(targetDay);
+        if (typeof targetClose !== "number" || close === 0) {
+          continue;
+        }
+        const forwardReturnPct = ((targetClose - close) / close) * 100;
+        forwardReturnsMap.get(window)?.push(forwardReturnPct);
+      }
+    }
+
+    if (missingMvrvDays > 0) {
+      warnings.add(`MVRV missing on ${missingMvrvDays} day(s).`);
+    }
+    if (missingSmaDays > 0) {
+      warnings.add(`SMA200W missing on ${missingSmaDays} day(s), usually due to 1400-day warmup.`);
+    }
+    if (missingSupplyDays > 0) {
+      warnings.add(`SUPPLY core missing on ${missingSupplyDays} day(s).`);
+    }
+
+    const coverageRatio = evaluatedDays === 0 ? 0 : fullCoreDays / evaluatedDays;
+
+    return {
+      asset,
+      profile: profile.id,
+      generatedAt: nowDate.toISOString(),
+      from: range.from,
+      to: range.to,
+      totalDays: evaluationDays.length,
+      evaluatedDays,
+      fullCoreDays,
+      coverageRatio,
+      missingCoreDays: evaluatedDays - fullCoreDays,
+      warnings: [...warnings],
+      distributions,
+      forwardReturns: this.buildForwardReturnStats(forwardReturnsMap),
+      maxDrawdownPct
     };
   }
 
@@ -711,6 +1012,114 @@ export class CryptoCoreService {
       this.recordMetricWarnings(snapshots.supplyLoss, warnings);
       return snapshots;
     }
+  }
+
+  private sortDailyCloseSeries(points: DailyClosePoint[]): DailyClosePoint[] {
+    const deduped = new Map<string, DailyClosePoint>();
+    for (const point of points) {
+      deduped.set(point.day, point);
+    }
+    return [...deduped.values()].sort((left, right) => left.day.localeCompare(right.day));
+  }
+
+  private sortSupplySeries(points: SupplyProfitLossSeriesPoint[]): SupplyProfitLossSeriesPoint[] {
+    const deduped = new Map<string, SupplyProfitLossSeriesPoint>();
+    for (const point of points) {
+      deduped.set(point.day, point);
+    }
+    return [...deduped.values()].sort((left, right) => left.day.localeCompare(right.day));
+  }
+
+  private createBacktestMetricSnapshot(args: {
+    asset: AssetId;
+    metric: MetricName;
+    value: number;
+    day: string;
+    source: string;
+    fetchedAt: string;
+  }): MetricSnapshot {
+    return {
+      metric: args.metric,
+      asset: args.asset,
+      value: args.value,
+      source: args.source,
+      fetchedAt: args.fetchedAt,
+      effectiveAt: `${args.day}T00:00:00.000Z`,
+      freshnessHours: 0,
+      stale: false,
+      confidence: "high",
+      fromCache: false
+    };
+  }
+
+  private createBacktestDistributions(): BacktestDistributions {
+    return {
+      marketPosition: {
+        高位区: 0,
+        中性区: 0,
+        中性偏低区: 0,
+        低估观察区: 0,
+        底部构建区: 0
+      },
+      buyBias: {
+        不建议买入: 0,
+        可以开始观察: 0,
+        可考虑小仓位试探: 0,
+        可考虑分批布局: 0
+      },
+      holdBias: {
+        继续持有: 0,
+        谨慎持有: 0,
+        暂不建议卖出: 0
+      },
+      confidence: {
+        high: 0,
+        medium: 0,
+        low: 0
+      }
+    };
+  }
+
+  private buildSupplyTrendFromWindow(window: SupplyProfitLossSeriesPoint[]): {
+    lossShare: number;
+    delta30d: number;
+    windowDays: number;
+    latestDay: string;
+  } {
+    const first = window[0];
+    const last = window[window.length - 1];
+    const firstTotal = first.supplyProfit + first.supplyLoss;
+    const lastTotal = last.supplyProfit + last.supplyLoss;
+
+    return {
+      lossShare: lastTotal <= 0 ? 0 : last.supplyLoss / lastTotal,
+      delta30d: firstTotal <= 0 || lastTotal <= 0
+        ? 0
+        : (last.supplyLoss / lastTotal) - (first.supplyLoss / firstTotal),
+      windowDays: window.length,
+      latestDay: last.day
+    };
+  }
+
+  private buildForwardReturnStats(
+    forwardReturnsMap: Map<30 | 90 | 180, number[]>
+  ): BacktestForwardReturnStats[] {
+    return BACKTEST_FORWARD_WINDOWS.map((windowDays) => {
+      const values = forwardReturnsMap.get(windowDays) ?? [];
+      const sum = values.reduce((acc, value) => acc + value, 0);
+      const samples = values.length;
+      const positiveCount = values.filter((value) => value > 0).length;
+
+      return {
+        windowDays,
+        samples,
+        avgReturnPct: samples === 0 ? 0 : sum / samples,
+        medianReturnPct: samples === 0 ? 0 : median(values),
+        positiveRate: samples === 0 ? 0 : positiveCount / samples,
+        minReturnPct: samples === 0 ? 0 : Math.min(...values),
+        maxReturnPct: samples === 0 ? 0 : Math.max(...values)
+      };
+    });
   }
 
   private buildDrawdown(

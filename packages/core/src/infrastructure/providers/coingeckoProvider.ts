@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { AssetId, ProviderHealth } from "../../domain/types";
 import type { HttpClient } from "../http/httpClient";
-import type { PriceAthPayload, PriceAthProvider, ProviderMetricPoint } from "./types";
+import type { DailyClosePoint, PriceAthPayload, PriceAthProvider, ProviderMetricPoint } from "./types";
 
 const CoinGeckoResponseSchema = z.object({
   market_data: z.object({
@@ -95,6 +95,57 @@ export class CoinGeckoPriceAthProvider implements PriceAthProvider {
     };
   }
 
+  async fetchDailyCloseSeries(
+    asset: AssetId,
+    range: {
+      startDay: string;
+      endDay: string;
+    }
+  ): Promise<DailyClosePoint[]> {
+    if (asset !== "BTC") {
+      throw new Error(`Asset ${asset} is not supported in MVP0.4`);
+    }
+
+    const fromSeconds = this.toUnixSeconds(range.startDay);
+    const toSeconds = this.toUnixSeconds(range.endDay) + 86_399;
+    const url = `${this.options.baseUrl}/coins/bitcoin/market_chart/range?vs_currency=usd&from=${fromSeconds}&to=${toSeconds}`;
+
+    let response: unknown;
+    try {
+      response = await this.options.httpClient.getJson<unknown>(url);
+    } catch {
+      return this.fetchDailyCloseSeriesFromBinance(range);
+    }
+
+    const parsed = CoinGeckoMarketChartSchema.safeParse(response);
+    if (!parsed.success || parsed.data.prices.length === 0) {
+      return this.fetchDailyCloseSeriesFromBinance(range);
+    }
+
+    const byDay = new Map<string, DailyClosePoint>();
+
+    for (const [timestamp, close] of parsed.data.prices) {
+      const day = this.toUtcDay(timestamp);
+      if (day < range.startDay || day > range.endDay) {
+        continue;
+      }
+
+      byDay.set(day, {
+        day,
+        close,
+        effectiveAt: `${day}T00:00:00.000Z`,
+        source: this.name
+      });
+    }
+
+    const ordered = [...byDay.values()].sort((left, right) => left.day.localeCompare(right.day));
+    if (ordered.length > 0) {
+      return ordered;
+    }
+
+    return this.fetchDailyCloseSeriesFromBinance(range);
+  }
+
   async checkHealth(): Promise<ProviderHealth> {
     const startedAt = Date.now();
 
@@ -151,6 +202,58 @@ export class CoinGeckoPriceAthProvider implements PriceAthProvider {
     };
   }
 
+  private async fetchDailyCloseSeriesFromBinance(range: {
+    startDay: string;
+    endDay: string;
+  }): Promise<DailyClosePoint[]> {
+    const startTime = this.toUnixMillis(range.startDay);
+    const endTime = this.toUnixMillis(range.endDay) + (24 * 60 * 60 * 1000) - 1;
+    const stepMs = 24 * 60 * 60 * 1000;
+
+    const rows: Array<{ openTime: number; close: number; closeTime: number }> = [];
+    let cursor = startTime;
+
+    while (cursor <= endTime) {
+      const url = `${this.binanceBaseUrl}/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=1000&startTime=${cursor}&endTime=${endTime}`;
+      const raw = await this.options.httpClient.getJson<unknown>(url);
+      const parsed = this.parseBinanceKlines(raw);
+
+      if (parsed.length === 0) {
+        break;
+      }
+
+      rows.push(...parsed);
+
+      const lastOpenTime = parsed[parsed.length - 1].openTime;
+      const nextCursor = lastOpenTime + stepMs;
+      if (nextCursor <= cursor) {
+        break;
+      }
+      cursor = nextCursor;
+    }
+
+    if (rows.length === 0) {
+      throw new Error("Unable to fetch daily close series from Binance");
+    }
+
+    const byDay = new Map<string, DailyClosePoint>();
+    for (const row of rows) {
+      const day = this.toUtcDay(row.openTime);
+      if (day < range.startDay || day > range.endDay) {
+        continue;
+      }
+
+      byDay.set(day, {
+        day,
+        close: row.close,
+        effectiveAt: new Date(row.closeTime).toISOString(),
+        source: "binance"
+      });
+    }
+
+    return [...byDay.values()].sort((left, right) => left.day.localeCompare(right.day));
+  }
+
   private parseBinanceKlines(raw: unknown): Array<{ openTime: number; close: number; closeTime: number }> {
     if (!Array.isArray(raw)) {
       throw new Error("Unexpected Binance kline payload");
@@ -171,5 +274,17 @@ export class CoinGeckoPriceAthProvider implements PriceAthProvider {
 
       return { openTime, close, closeTime };
     });
+  }
+
+  private toUnixSeconds(day: string): number {
+    return Math.floor(this.toUnixMillis(day) / 1000);
+  }
+
+  private toUnixMillis(day: string): number {
+    return Date.parse(`${day}T00:00:00.000Z`);
+  }
+
+  private toUtcDay(timestampMs: number): string {
+    return new Date(timestampMs).toISOString().slice(0, 10);
   }
 }

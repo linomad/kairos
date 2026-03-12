@@ -2,6 +2,8 @@ import { CryptoCoreService } from "./application/service";
 import type {
   AnalyzeResult,
   AssetId,
+  BacktestOptions,
+  BacktestResult,
   MetricName,
   MetricsResult,
   ProvidersCheckResult,
@@ -63,4 +65,8 @@ export async function getMetric(
 
 export async function providersCheck(): Promise<ProvidersCheckResult> {
   return getDefaultService().providersCheck();
+}
+
+export async function runBacktest(asset: AssetId, options?: BacktestOptions): Promise<BacktestResult> {
+  return getDefaultService().runBacktest(asset, options);
 }
