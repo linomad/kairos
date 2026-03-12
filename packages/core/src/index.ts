@@ -32,7 +32,8 @@ function getDefaultService(): CryptoCoreService {
     cache: new FileCacheStore(config.cacheDir),
     priceAthProvider: new CoinGeckoPriceAthProvider({
       httpClient,
-      baseUrl: config.endpoints.coingeckoBaseUrl
+      baseUrl: config.endpoints.coingeckoBaseUrl,
+      binanceBaseUrl: config.endpoints.binanceBaseUrl
     }),
     mvrvProvider: new BGeometricsMvrvProvider({
       httpClient,

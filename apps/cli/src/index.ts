@@ -47,14 +47,23 @@ function normalizeAsset(value: string): AssetId {
 }
 
 function normalizeMetric(value: string): MetricName {
-  const metric = value.toLowerCase();
-  const supported = new Set<MetricName>(["price", "ath", "drawdown", "mvrv"]);
+  const metric = value.trim().toLowerCase();
+  const aliases: Record<string, MetricName> = {
+    price: "PRICE",
+    ath: "ATH",
+    drawdown: "DRAWDOWN",
+    mvrv: "MVRV",
+    sma200w: "SMA200W",
+    ma200w: "SMA200W",
+    "200wma": "SMA200W"
+  };
 
-  if (!supported.has(metric as MetricName)) {
+  const normalized = aliases[metric];
+  if (!normalized) {
     throw new Error(`Unsupported metric: ${value}`);
   }
 
-  return metric as MetricName;
+  return normalized;
 }
 
 function printOutput(io: CliIO, payload: unknown, asJson: boolean, renderText: () => string): void {

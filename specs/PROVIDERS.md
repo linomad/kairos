@@ -2,177 +2,103 @@
 
 ## 目标
 
-为核心三指标、背景指标、辅助指标分别定义：
+为核心指标、背景指标、辅助指标定义：
 - 主数据源
 - 备选数据源
 - 降级策略
 - 数据新鲜度要求
 
-项目的原则是：
-
-> 先把“正确的核心指标”定准，再接受它们可能需要分阶段接入。
-
-而不是反过来，因为实现容易，就把辅助指标抬成核心。
-
 ---
 
-## 一、核心三指标
+## 一、核心指标
 
 ### 1. MVRV
 
-#### 指标用途
-- 判断 BTC 是否处于历史低估区 / 高估区
-- 作为核心估值锚
-
 #### 主数据源候选
-##### Option A: BGeometrics / bitcoin-data.com
-- 优点：
-  - 免费链上周期指标来源
-  - 与参考文章路线一致
-- 风险：
-  - 免费服务稳定性与字段口径需要持续验证
-
-##### Option B: Glassnode
-- 优点：
-  - 专业度高
-  - 口径成熟
-- 风险：
-  - 成本高
+- Option A: BGeometrics / bitcoin-data.com
+- Option B: Glassnode
 
 #### 建议
-- **v0.1 主源：BGeometrics / bitcoin-data.com**
-- **未来增强：Glassnode adapter**
-- **兜底：本地缓存**
+- 主源：BGeometrics
+- 长期增强：Glassnode adapter
+- 兜底：本地缓存（含 cache-first + 降级）
 
 #### 新鲜度要求
 - 建议 < 72h
 - > 72h：降低置信度
 - > 7d：不用于强结论
 
----
+### 2. SMA200W
 
-### 2. Puell Multiple
-
-#### 指标用途
-- 判断矿工收入相对历史水平的位置
-- 作为核心供给周期锚
+#### 指标定义
+- 以日线价格计算最近 1400 日简单移动平均
+- 决策入模使用 `Price/SMA200W`
 
 #### 主数据源候选
-##### Option A: BGeometrics / bitcoin-data.com
-- 优点：
-  - 免费可得
-  - 与 MVRV 同源实现更方便
-- 风险：
-  - 需核验定义与更新时间
-
-##### Option B: Glassnode
-- 优点：
-  - 专业链上平台
-- 风险：
-  - 成本高
+- Option A: CoinGecko market chart（日线）
+- Option B: 交易所历史 K 线（日线/周线）
 
 #### 建议
-- **v0.2 主源：BGeometrics / bitcoin-data.com**
-- **未来增强：Glassnode adapter**
-- **兜底：本地缓存**
+- 主源：CoinGecko（当前已落地）
+- 兜底：本地缓存（24h cache-first，失败回退）
 
 #### 新鲜度要求
-- 建议 < 72h
-- > 72h：降低置信度
-- > 7d：不用于强结论
+- 建议 < 48h
+- > 48h：降低置信度
 
----
-
-### 3. NUPL
-
-#### 指标用途
-- 判断全市场未实现盈亏结构
-- 作为核心盈亏结构锚
+### 3. Supply in Profit / Supply in Loss（v0.3）
 
 #### 主数据源候选
-##### Option A: BGeometrics / bitcoin-data.com
-- 优点：
-  - 若可提供，将大幅降低实现复杂度
-- 风险：
-  - 需确认是否直接提供 NUPL 或近似等价指标
-
-##### Option B: Glassnode
-- 优点：
-  - 专业口径更成熟
-- 风险：
-  - 成本高
-
-##### Option C: 同类盈亏结构指标替代
-- 优点：
-  - 如果 NUPL 数据源受限，可先用等价或近似结构指标替代
-- 风险：
-  - 必须明确说明“替代口径”，不能混称
+- Option A: Glassnode
+- Option B: 其他链上数据供应商（口径一致前提）
 
 #### 建议
-- **v0.3 优先尝试 BGeometrics / bitcoin-data.com**
-- **若不可得，则采用口径清晰的同类盈亏结构指标替代，并在文档中显式标注**
-- **长期目标：支持专业源 adapter**
-
-#### 新鲜度要求
-- 建议 < 72h
-- > 72h：降低置信度
-- > 7d：不用于强结论
+- v0.3 前先固定口径和字段定义
+- 先完成回测对齐，再进入生产规则
 
 ---
 
 ## 二、背景指标
 
-### 1. Price / ATH / Drawdown
-
-#### 指标用途
-- 提供价格背景
-- 计算距离 ATH 的回撤位置
-- 作为市场位置上下文，不作为核心铁证
+### Price / ATH / Drawdown
 
 #### 主数据源候选
-##### Option A: CoinGecko
-- 优点：免费、易接入、覆盖广
-
-##### Option B: Binance
-- 优点：价格实时性高
-
-##### Option C: CoinMarketCap
-- 优点：市场数据覆盖度高
-- 风险：很多能力依赖 key
+- Option A: CoinGecko
+- Option B: Binance
+- Option C: CoinMarketCap
 
 #### 建议
-- **主源：CoinGecko**
-- **备源：Binance**
-- **扩展：CoinMarketCap**
+- 主源：CoinGecko
+- 备源：Binance（后续）
 
 #### 新鲜度要求
-- 价格：< 1h
+- Price：< 1h
 - ATH：< 7d
 
 ---
 
 ## 三、辅助指标
 
-### 1. Fear & Greed
-- 主源建议：Alternative.me
-- 兜底：缓存
-- 角色：辅助确认，不参与核心层定义
+### Puell Multiple
+- 当前定位：辅助指标（不属于核心）
+- 建议数据源：BGeometrics / Glassnode
+- 用途：增强置信度，不直接决定核心结论
 
-### 2. Funding Rate
-- 候选：CoinGlass / 交易所接口
-
-### 3. 其他辅助指标
-- SOPR / Reserve Risk / Exchange Netflow / ETF Flow / Options 数据源后续单独评估
+### 其他辅助指标
+- Fear & Greed
+- Funding Rate
+- SOPR
+- Exchange Netflow
+- ETF Flow
+- Options Skew / IV Percentile
 
 ---
 
 ## 四、统一数据结构建议
 
-每条指标数据都建议带上：
-
 ```ts
 {
-  value: number | string,
+  value: number,
   source: string,
   fetchedAt: string,
   effectiveAt?: string,
@@ -186,8 +112,8 @@
 
 ## 五、降级策略原则
 
-1. 核心指标缺失时，不能硬给强结论
-2. 核心指标过旧时，必须明确降置信
-3. 背景指标缺失时，analyze 应直接失败或严重降级
-4. 辅助指标缺失时，不影响核心判断骨架，但影响结论完整度
-5. 缓存是兜底，不是伪装正常数据的遮羞布
+1. 核心指标缺失时，严控结论强度。
+2. 核心指标过旧时，必须明确降置信。
+3. Price / ATH 缺失时，analyze 直接失败。
+4. 辅助指标缺失不阻塞核心判断，但影响结论完整度。
+5. 缓存是兜底，不是伪装正常数据的手段。

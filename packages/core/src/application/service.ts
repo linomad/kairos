@@ -1,4 +1,4 @@
-import { evaluateV01Decision } from "../domain/decision";
+import { evaluateV02Decision } from "../domain/decision";
 import type {
   AnalyzeResult,
   AssetId,
@@ -19,6 +19,8 @@ export interface FreshnessPolicy {
   mvrvCacheFirstHours: number;
   mvrvHours: number;
   mvrvMaxHours: number;
+  sma200wCacheFirstHours: number;
+  sma200wHours: number;
 }
 
 export interface CryptoCoreServiceDeps {
@@ -35,6 +37,7 @@ interface BaseMetricsResult {
   ath: MetricSnapshot;
   drawdown: MetricSnapshot;
   mvrv?: MetricSnapshot;
+  sma200w?: MetricSnapshot;
   staleDataWarnings: string[];
 }
 
@@ -43,7 +46,9 @@ const DEFAULT_FRESHNESS: FreshnessPolicy = {
   athHours: 24 * 7,
   mvrvCacheFirstHours: 24,
   mvrvHours: 72,
-  mvrvMaxHours: 24 * 7
+  mvrvMaxHours: 24 * 7,
+  sma200wCacheFirstHours: 24,
+  sma200wHours: 48
 };
 
 interface MvrvRetryState {
@@ -71,14 +76,6 @@ function freshnessHours(now: Date, effectiveAt: string): number {
   return value;
 }
 
-function downgrade(level: ConfidenceLevel): ConfidenceLevel {
-  if (level === "high") {
-    return "medium";
-  }
-
-  return "low";
-}
-
 function minConfidence(left: ConfidenceLevel, right: ConfidenceLevel): ConfidenceLevel {
   const rank = { high: 0, medium: 1, low: 2 } as const;
   return rank[left] > rank[right] ? left : right;
@@ -96,14 +93,15 @@ export class CryptoCoreService {
   async analyze(asset: AssetId, options: QueryOptions = {}): Promise<AnalyzeResult> {
     const metricsResult = await this.getBaseMetrics(asset, options);
 
-    const decision = evaluateV01Decision({
+    const decision = evaluateV02Decision({
       asset,
       timestamp: metricsResult.timestamp,
       metrics: {
         price: metricsResult.price,
         ath: metricsResult.ath,
         drawdown: metricsResult.drawdown,
-        mvrv: metricsResult.mvrv
+        mvrv: metricsResult.mvrv,
+        sma200w: metricsResult.sma200w
       },
       staleDataWarnings: metricsResult.staleDataWarnings
     });
@@ -111,6 +109,9 @@ export class CryptoCoreService {
     const metrics = [metricsResult.price, metricsResult.ath, metricsResult.drawdown];
     if (metricsResult.mvrv) {
       metrics.push(metricsResult.mvrv);
+    }
+    if (metricsResult.sma200w) {
+      metrics.push(metricsResult.sma200w);
     }
 
     return {
@@ -128,6 +129,9 @@ export class CryptoCoreService {
     if (result.mvrv) {
       metrics.push(result.mvrv);
     }
+    if (result.sma200w) {
+      metrics.push(result.sma200w);
+    }
 
     return {
       asset,
@@ -138,10 +142,10 @@ export class CryptoCoreService {
   }
 
   async getMetric(asset: AssetId, metricName: MetricName, options: QueryOptions = {}): Promise<SingleMetricResult> {
-    const supported = new Set<MetricName>(["price", "ath", "drawdown", "mvrv"]);
+    const supported = new Set<MetricName>(["PRICE", "ATH", "DRAWDOWN", "MVRV", "SMA200W"]);
 
     if (!supported.has(metricName)) {
-      throw new Error(`Metric ${metricName} is not supported in MVP0.1`);
+      throw new Error(`Metric ${metricName} is not supported in MVP0.2`);
     }
 
     const result = await this.getMetrics(asset, options);
@@ -180,6 +184,7 @@ export class CryptoCoreService {
 
     const priceAth = await this.loadPriceAth(asset, nowDate, staleDataWarnings, options);
     const mvrv = await this.loadMvrv(asset, nowDate, staleDataWarnings, options);
+    const sma200w = await this.loadSma200w(asset, nowDate, staleDataWarnings, options);
 
     const drawdown = this.buildDrawdown(asset, timestamp, priceAth.price, priceAth.ath);
     this.recordMetricWarnings(drawdown, staleDataWarnings);
@@ -190,6 +195,7 @@ export class CryptoCoreService {
       ath: priceAth.ath,
       drawdown,
       mvrv,
+      sma200w,
       staleDataWarnings: [...staleDataWarnings]
     };
   }
@@ -208,22 +214,20 @@ export class CryptoCoreService {
 
       const price = this.toMetricSnapshot({
         asset,
-        metric: "price",
+        metric: "PRICE",
         point: payload.price,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.priceHours,
-        maxFreshnessHours: undefined,
         fromCache: false,
         cachePenalty: false,
         nowDate
       });
       const ath = this.toMetricSnapshot({
         asset,
-        metric: "ath",
+        metric: "ATH",
         point: payload.ath,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.athHours,
-        maxFreshnessHours: undefined,
         fromCache: false,
         cachePenalty: false,
         nowDate
@@ -251,22 +255,20 @@ export class CryptoCoreService {
 
       const price = this.toMetricSnapshot({
         asset,
-        metric: "price",
+        metric: "PRICE",
         point: cached.value.price,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.priceHours,
-        maxFreshnessHours: undefined,
         fromCache: true,
         cachePenalty: true,
         nowDate
       });
       const ath = this.toMetricSnapshot({
         asset,
-        metric: "ath",
+        metric: "ATH",
         point: cached.value.ath,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.athHours,
-        maxFreshnessHours: undefined,
         fromCache: true,
         cachePenalty: true,
         nowDate
@@ -299,7 +301,7 @@ export class CryptoCoreService {
     ) {
       return this.toMetricSnapshot({
         asset,
-        metric: "mvrv",
+        metric: "MVRV",
         point: cached.value,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.mvrvHours,
@@ -326,7 +328,7 @@ export class CryptoCoreService {
 
         const cachedMetric = this.toMetricSnapshot({
           asset,
-          metric: "mvrv",
+          metric: "MVRV",
           point: cached.value,
           fetchedAt: nowDate.toISOString(),
           staleThresholdHours: this.freshness.mvrvHours,
@@ -352,7 +354,7 @@ export class CryptoCoreService {
 
       const metric = this.toMetricSnapshot({
         asset,
-        metric: "mvrv",
+        metric: "MVRV",
         point: payload,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.mvrvHours,
@@ -387,7 +389,7 @@ export class CryptoCoreService {
 
       const metric = this.toMetricSnapshot({
         asset,
-        metric: "mvrv",
+        metric: "MVRV",
         point: cached.value,
         fetchedAt: nowDate.toISOString(),
         staleThresholdHours: this.freshness.mvrvHours,
@@ -402,6 +404,79 @@ export class CryptoCoreService {
     }
   }
 
+  private async loadSma200w(
+    asset: AssetId,
+    nowDate: Date,
+    warnings: Set<string>,
+    options: QueryOptions
+  ): Promise<MetricSnapshot | undefined> {
+    const cacheKey = `${asset.toLowerCase()}:coingecko:sma200w`;
+    const cached = options.forceRefresh ? null : await this.deps.cache.read<ProviderMetricPoint>(cacheKey);
+    const cachedAgeHours = cached
+      ? freshnessHours(nowDate, cached.cachedAt)
+      : Number.POSITIVE_INFINITY;
+
+    if (
+      cached &&
+      !options.forceRefresh &&
+      cachedAgeHours <= this.freshness.sma200wCacheFirstHours
+    ) {
+      return this.toMetricSnapshot({
+        asset,
+        metric: "SMA200W",
+        point: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.sma200wHours,
+        fromCache: true,
+        cachePenalty: false,
+        nowDate
+      });
+    }
+
+    try {
+      const payload = await this.deps.priceAthProvider.fetchSma200w(asset);
+      await this.deps.cache.write(cacheKey, payload);
+
+      const metric = this.toMetricSnapshot({
+        asset,
+        metric: "SMA200W",
+        point: payload,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.sma200wHours,
+        fromCache: false,
+        cachePenalty: false,
+        nowDate
+      });
+      this.recordMetricWarnings(metric, warnings);
+      return metric;
+    } catch {
+      if (options.forceRefresh) {
+        warnings.add("SMA200W unavailable under forceRefresh mode.");
+        return undefined;
+      }
+
+      if (!cached) {
+        warnings.add("SMA200W unavailable and no cache is available.");
+        return undefined;
+      }
+
+      warnings.add("SMA200W provider failed, using cache fallback.");
+
+      const metric = this.toMetricSnapshot({
+        asset,
+        metric: "SMA200W",
+        point: cached.value,
+        fetchedAt: nowDate.toISOString(),
+        staleThresholdHours: this.freshness.sma200wHours,
+        fromCache: true,
+        cachePenalty: true,
+        nowDate
+      });
+      this.recordMetricWarnings(metric, warnings);
+      return metric;
+    }
+  }
+
   private buildDrawdown(
     asset: AssetId,
     timestamp: string,
@@ -411,7 +486,7 @@ export class CryptoCoreService {
     const value = ath.value === 0 ? 0 : ((price.value - ath.value) / ath.value) * 100;
 
     return {
-      metric: "drawdown",
+      metric: "DRAWDOWN",
       asset,
       value,
       source: "derived:coingecko",
@@ -465,17 +540,15 @@ export class CryptoCoreService {
   }
 
   private recordMetricWarnings(metric: MetricSnapshot, warnings: Set<string>): void {
-    const metricName = metric.metric.toUpperCase();
-
     if (metric.fromCache && metric.confidence !== "high") {
-      warnings.add(`${metricName} is served from cache.`);
+      warnings.add(`${metric.metric} is served from cache.`);
     }
 
     if (metric.stale) {
-      warnings.add(`${metricName} is stale (${metric.freshnessHours.toFixed(1)}h old).`);
+      warnings.add(`${metric.metric} is stale (${metric.freshnessHours.toFixed(1)}h old).`);
     }
 
-    if (metric.metric === "mvrv" && metric.freshnessHours > this.freshness.mvrvMaxHours) {
+    if (metric.metric === "MVRV" && metric.freshnessHours > this.freshness.mvrvMaxHours) {
       warnings.add("MVRV is older than 7 days and should not drive strong conclusions.");
     }
   }

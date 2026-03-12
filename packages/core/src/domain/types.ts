@@ -1,6 +1,6 @@
 export type AssetId = "BTC";
 
-export type MetricName = "price" | "ath" | "drawdown" | "mvrv";
+export type MetricName = "PRICE" | "ATH" | "DRAWDOWN" | "MVRV" | "SMA200W";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 
@@ -13,7 +13,7 @@ export type HoldBias = "继续持有" | "谨慎持有" | "暂不建议卖出";
 export type ProviderStatus = "up" | "degraded" | "down";
 
 export interface AnalysisSignal {
-  metric: MetricName | "system";
+  metric: MetricName | "SYSTEM";
   message: string;
   severity: "info" | "warning";
 }
@@ -85,6 +85,7 @@ export interface DecisionInput {
     ath: MetricSnapshot;
     drawdown: MetricSnapshot;
     mvrv?: MetricSnapshot;
+    sma200w?: MetricSnapshot;
   };
   staleDataWarnings: string[];
 }

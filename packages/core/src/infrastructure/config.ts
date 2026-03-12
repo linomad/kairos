@@ -10,14 +10,17 @@ const ConfigSchema = z.object({
   requestTimeoutMs: z.number().int().positive(),
   endpoints: z.object({
     coingeckoBaseUrl: z.string().url(),
-    bgeometricsBaseUrl: z.string().url()
+    bgeometricsBaseUrl: z.string().url(),
+    binanceBaseUrl: z.string().url()
   }),
   freshness: z.object({
     mvrvCacheFirstHours: z.number().positive(),
     priceHours: z.number().positive(),
     athHours: z.number().positive(),
     mvrvHours: z.number().positive(),
-    mvrvMaxHours: z.number().positive()
+    mvrvMaxHours: z.number().positive(),
+    sma200wCacheFirstHours: z.number().positive(),
+    sma200wHours: z.number().positive()
   })
 });
 
@@ -30,7 +33,8 @@ const FileConfigSchema = z
     endpoints: z
       .object({
         coingeckoBaseUrl: z.string().url().optional(),
-        bgeometricsBaseUrl: z.string().url().optional()
+        bgeometricsBaseUrl: z.string().url().optional(),
+        binanceBaseUrl: z.string().url().optional()
       })
       .optional(),
     freshness: z
@@ -39,7 +43,9 @@ const FileConfigSchema = z
         athHours: z.number().positive().optional(),
         mvrvCacheFirstHours: z.number().positive().optional(),
         mvrvHours: z.number().positive().optional(),
-        mvrvMaxHours: z.number().positive().optional()
+        mvrvMaxHours: z.number().positive().optional(),
+        sma200wCacheFirstHours: z.number().positive().optional(),
+        sma200wHours: z.number().positive().optional()
       })
       .optional()
   })
@@ -85,7 +91,11 @@ export function loadConfig(): AppConfig {
       bgeometricsBaseUrl:
         process.env.CRYPTO_CLI_BGEOMETRICS_BASE_URL ??
         fileConfig.endpoints?.bgeometricsBaseUrl ??
-        "https://bitcoin-data.com"
+        "https://bitcoin-data.com",
+      binanceBaseUrl:
+        process.env.CRYPTO_CLI_BINANCE_BASE_URL ??
+        fileConfig.endpoints?.binanceBaseUrl ??
+        "https://api.binance.com"
     },
     freshness: {
       priceHours: Number(process.env.CRYPTO_CLI_PRICE_FRESH_HOURS ?? fileConfig.freshness?.priceHours ?? 1),
@@ -94,7 +104,11 @@ export function loadConfig(): AppConfig {
         process.env.CRYPTO_CLI_MVRV_CACHE_FIRST_HOURS ?? fileConfig.freshness?.mvrvCacheFirstHours ?? 24
       ),
       mvrvHours: Number(process.env.CRYPTO_CLI_MVRV_FRESH_HOURS ?? fileConfig.freshness?.mvrvHours ?? 72),
-      mvrvMaxHours: Number(process.env.CRYPTO_CLI_MVRV_MAX_HOURS ?? fileConfig.freshness?.mvrvMaxHours ?? 24 * 7)
+      mvrvMaxHours: Number(process.env.CRYPTO_CLI_MVRV_MAX_HOURS ?? fileConfig.freshness?.mvrvMaxHours ?? 24 * 7),
+      sma200wCacheFirstHours: Number(
+        process.env.CRYPTO_CLI_SMA200W_CACHE_FIRST_HOURS ?? fileConfig.freshness?.sma200wCacheFirstHours ?? 24
+      ),
+      sma200wHours: Number(process.env.CRYPTO_CLI_SMA200W_FRESH_HOURS ?? fileConfig.freshness?.sma200wHours ?? 48)
     }
   };
 

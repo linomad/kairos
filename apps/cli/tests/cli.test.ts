@@ -23,11 +23,11 @@ function createServices(): CliServices {
       metrics: [],
       staleDataWarnings: []
     }),
-    getMetric: async () => ({
+    getMetric: async (_asset, metricName) => ({
       asset: "BTC",
       timestamp: "2026-03-11T00:00:00.000Z",
       metric: {
-        metric: "mvrv",
+        metric: metricName,
         asset: "BTC",
         value: 1.1,
         source: "test",
@@ -45,7 +45,7 @@ function createServices(): CliServices {
       checks: [
         {
           provider: "coingecko",
-          metric: "price",
+          metric: "PRICE",
           status: "up",
           latencyMs: 10
         }
@@ -89,6 +89,46 @@ describe("runCli", () => {
 
     expect(code).toBe(0);
     expect(out.join("\n")).toContain("coingecko");
+  });
+
+  it("normalizes metric aliases into canonical uppercase names", async () => {
+    const requested: string[] = [];
+    const io = {
+      stdout: () => undefined,
+      stderr: () => undefined
+    };
+
+    const services: CliServices = {
+      ...createServices(),
+      getMetric: async (_asset, metricName) => {
+        requested.push(metricName);
+
+        return {
+          asset: "BTC",
+          timestamp: "2026-03-11T00:00:00.000Z",
+          metric: {
+            metric: metricName,
+            asset: "BTC",
+            value: 1,
+            source: "test",
+            fetchedAt: "2026-03-11T00:00:00.000Z",
+            effectiveAt: "2026-03-11T00:00:00.000Z",
+            freshnessHours: 0,
+            stale: false,
+            confidence: "high",
+            fromCache: false
+          },
+          staleDataWarnings: []
+        };
+      }
+    };
+
+    await runCli(["metric", "mvrv", "--json"], io, services);
+    await runCli(["metric", "sma200w", "--json"], io, services);
+    await runCli(["metric", "ma200w", "--json"], io, services);
+    await runCli(["metric", "200wma", "--json"], io, services);
+
+    expect(requested).toEqual(["MVRV", "SMA200W", "SMA200W", "SMA200W"]);
   });
 
   it("returns non-zero exit code for command errors", async () => {

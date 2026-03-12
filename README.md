@@ -58,21 +58,21 @@ pnpm --filter @crypto/cli dev providers check --json
 这个项目当前确定的底部/低估判断核心三指标是：
 
 1. **MVRV**
-2. **Puell Multiple**
-3. **NUPL**（或同类盈亏结构指标）
+2. **SMA200W**
+3. **Supply in Profit / Supply in Loss**
 
 它们构成项目的判断骨架：
 - MVRV：估值锚
-- Puell：矿工压力/供给周期锚
-- NUPL：全市场盈亏结构锚
+- SMA200W：长期成本/周期价格锚
+- Supply in Profit / Supply in Loss：全市场盈亏结构锚
 
 ## 版本路线
 
 为了做正确的事情，而不是做最快的事情，核心三指标允许分阶段落地：
 
 - **v0.1**：先实现 1 个核心指标（建议 MVRV）+ 必要背景指标
-- **v0.2**：接入第 2 个核心指标（Puell Multiple）
-- **v0.3**：接入第 3 个核心指标（NUPL）
+- **v0.2**：接入第 2 个核心指标（SMA200W）
+- **v0.3**：接入第 3 个核心指标（Supply in Profit / Supply in Loss）
 - **MVP**：核心三指标齐备，并补充背景/辅助指标
 
 ## 背景与辅助指标
@@ -85,6 +85,7 @@ pnpm --filter @crypto/cli dev providers check --json
 - Drawdown from ATH
 
 ### 辅助指标
+- Puell Multiple
 - Fear & Greed
 - Funding Rate
 - SOPR
@@ -102,8 +103,7 @@ pnpm --filter @crypto/cli dev providers check --json
 
 ## 下一步
 
-1. 推进 **v0.2**：接入 Puell Multiple，形成“估值 + 矿工周期”双核心证据
-2. 增强 provider 策略：引入 MVRV/Puell 多源链路（主源 + 备源）与更细粒度健康状态
-3. 补齐 `providers check --probe` 主动探测模式，默认保持低请求频率
-4. 新增阈值回测与校准流程，为 v0.3 的 NUPL 接入做准备
-5. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用
+1. 推进 **v0.2**：稳定 `MVRV + SMA200W` 双核心规则与阈值回测
+2. 推进 **v0.3**：规划 Supply in Profit / Supply in Loss 数据口径与 provider
+3. 保持 `Puell Multiple` 在辅助指标层，用于后续置信度增强
+4. 规划 `apps/api` 壳层，验证 core 在 HTTP 场景的复用

@@ -43,7 +43,7 @@ export class BGeometricsMvrvProvider implements MvrvProvider {
 
       return {
         provider: this.name,
-        metric: "mvrv",
+        metric: "MVRV",
         status: "up",
         latencyMs: Date.now() - startedAt,
         lastSuccessAt: new Date().toISOString()
@@ -55,7 +55,7 @@ export class BGeometricsMvrvProvider implements MvrvProvider {
 
       return {
         provider: this.name,
-        metric: "mvrv",
+        metric: "MVRV",
         status,
         latencyMs: Date.now() - startedAt,
         message

@@ -5,6 +5,15 @@ import { CoinGeckoPriceAthProvider } from "../src/infrastructure/providers/coing
 
 const mockHttpClient = {
   async getJson<T>(url: string): Promise<T> {
+    if (url.includes("market_chart")) {
+      return {
+        prices: Array.from({ length: 1400 }, (_, index) => {
+          const ts = Date.UTC(2026, 0, 1 + index);
+          return [ts, 10000 + index];
+        })
+      } as T;
+    }
+
     if (url.includes("coingecko")) {
       return {
         market_data: {
@@ -49,5 +58,80 @@ describe("providers mapping", () => {
 
     expect(result.value).toBeCloseTo(1.2961);
     expect(result.effectiveAt).toBe("2026-03-10T00:00:00.000Z");
+  });
+
+  it("maps CoinGecko market chart to SMA200W", async () => {
+    const provider = new CoinGeckoPriceAthProvider({
+      httpClient: mockHttpClient,
+      baseUrl: "https://api.coingecko.com/api/v3"
+    });
+
+    const result = await provider.fetchSma200w("BTC");
+
+    expect(result.value).toBeCloseTo(10699.5);
+    expect(result.effectiveAt).toBe("2029-10-31T00:00:00.000Z");
+    expect(result.source).toBe("coingecko");
+  });
+
+  it("throws when historical points are fewer than 1400", async () => {
+    const provider = new CoinGeckoPriceAthProvider({
+      httpClient: {
+        async getJson<T>() {
+          return {
+            prices: Array.from({ length: 1399 }, (_, index) => [Date.UTC(2026, 0, 1 + index), 10000])
+          } as T;
+        }
+      },
+      baseUrl: "https://api.coingecko.com/api/v3"
+    });
+
+    await expect(provider.fetchSma200w("BTC")).rejects.toThrow(/1400/);
+  });
+
+  it("falls back to Binance when CoinGecko historical range is restricted", async () => {
+    const provider = new CoinGeckoPriceAthProvider({
+      httpClient: {
+        async getJson<T>(url: string): Promise<T> {
+          if (url.includes("market_chart")) {
+            return {
+              status: {
+                error_code: 10012,
+                error_message: "restricted historical range"
+              }
+            } as T;
+          }
+
+          if (url.includes("endTime=")) {
+            return Array.from({ length: 1000 }, (_, index) => [
+              index + 1,
+              "0",
+              "0",
+              "0",
+              String(index + 1),
+              "0",
+              index + 1
+            ]) as T;
+          }
+
+          return Array.from({ length: 1000 }, (_, index) => [
+            index + 1001,
+            "0",
+            "0",
+            "0",
+            String(index + 1001),
+            "0",
+            index + 1001
+          ]) as T;
+        }
+      },
+      baseUrl: "https://api.coingecko.com/api/v3",
+      binanceBaseUrl: "https://api.binance.com"
+    });
+
+    const result = await provider.fetchSma200w("BTC");
+
+    expect(result.value).toBeCloseTo(1300.5);
+    expect(result.effectiveAt).toBe("1970-01-01T00:00:02.000Z");
+    expect(result.source).toBe("binance");
   });
 });

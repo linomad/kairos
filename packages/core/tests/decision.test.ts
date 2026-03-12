@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MetricSnapshot } from "../src/domain/types";
-import { evaluateV01Decision } from "../src/domain/decision";
+import { evaluateV02Decision } from "../src/domain/decision";
 
 const isoNow = "2026-03-11T00:00:00.000Z";
 
@@ -21,15 +21,16 @@ function metric(input: Partial<MetricSnapshot> & Pick<MetricSnapshot, "metric" |
 }
 
 describe("evaluateV01Decision", () => {
-  it("returns conservative low-valuation observation when mvrv is low and drawdown is deep", () => {
-    const result = evaluateV01Decision({
+  it("returns conservative low-valuation observation when MVRV and SMA200W ratio are low", () => {
+    const result = evaluateV02Decision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
-        price: metric({ metric: "price", value: 30000 }),
-        ath: metric({ metric: "ath", value: 90000 }),
-        drawdown: metric({ metric: "drawdown", value: -66.67 }),
-        mvrv: metric({ metric: "mvrv", value: 0.98 })
+        price: metric({ metric: "PRICE", value: 30000 }),
+        ath: metric({ metric: "ATH", value: 90000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -66.67 }),
+        mvrv: metric({ metric: "MVRV", value: 0.98 }),
+        sma200w: metric({ metric: "SMA200W", value: 36000 })
       },
       staleDataWarnings: []
     });
@@ -40,19 +41,37 @@ describe("evaluateV01Decision", () => {
     expect(result.confidence).not.toBe("low");
   });
 
-  it("downgrades confidence when mvrv is unavailable", () => {
-    const result = evaluateV01Decision({
+  it("downgrades confidence to medium when one core metric is unavailable", () => {
+    const result = evaluateV02Decision({
       asset: "BTC",
       timestamp: isoNow,
       metrics: {
-        price: metric({ metric: "price", value: 70000 }),
-        ath: metric({ metric: "ath", value: 125000 }),
-        drawdown: metric({ metric: "drawdown", value: -44 })
+        price: metric({ metric: "PRICE", value: 70000 }),
+        ath: metric({ metric: "ATH", value: 125000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -44 }),
+        sma200w: metric({ metric: "SMA200W", value: 68000 })
+      },
+      staleDataWarnings: []
+    });
+
+    expect(result.confidence).toBe("medium");
+    expect(result.contradictingSignals.some((signal) => signal.message.includes("MVRV"))).toBe(true);
+  });
+
+  it("downgrades confidence to low when both core metrics are unavailable", () => {
+    const result = evaluateV02Decision({
+      asset: "BTC",
+      timestamp: isoNow,
+      metrics: {
+        price: metric({ metric: "PRICE", value: 70000 }),
+        ath: metric({ metric: "ATH", value: 125000 }),
+        drawdown: metric({ metric: "DRAWDOWN", value: -44 })
       },
       staleDataWarnings: []
     });
 
     expect(result.confidence).toBe("low");
     expect(result.contradictingSignals.some((signal) => signal.message.includes("MVRV"))).toBe(true);
+    expect(result.contradictingSignals.some((signal) => signal.message.includes("SMA200W"))).toBe(true);
   });
 });

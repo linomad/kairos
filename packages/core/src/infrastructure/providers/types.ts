@@ -14,6 +14,7 @@ export interface PriceAthPayload {
 export interface PriceAthProvider {
   name: string;
   fetchPriceAth(asset: AssetId): Promise<PriceAthPayload>;
+  fetchSma200w(asset: AssetId): Promise<ProviderMetricPoint>;
   checkHealth(): Promise<ProviderHealth>;
 }
 

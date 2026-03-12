@@ -18,7 +18,7 @@
 crypto analyze --asset BTC
 crypto analyze --json
 crypto analyze --format markdown
-crypto analyze --with drawdown,mvrv,fear-greed
+crypto analyze --with DRAWDOWN,MVRV,SMA200W
 ```
 
 ### 输出字段（建议）
@@ -59,7 +59,9 @@ crypto metrics --verbose
 ### 示例
 
 ```bash
-crypto metric mvrv --asset BTC
+crypto metric MVRV --asset BTC
+crypto metric SMA200W --asset BTC
+crypto metric ma200w --asset BTC
 crypto metric drawdown --asset BTC
 crypto metric fear-greed --asset BTC
 ```

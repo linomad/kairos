@@ -7,14 +7,14 @@
 - 作用：识别整体市场是否处于历史低估区 / 高估区
 - 价值：核心估值锚
 
-### 2. Puell Multiple
-- 类型：矿工收入周期
-- 作用：识别熊市后段与矿工压力释放区
-- 价值：核心供给周期锚
+### 2. SMA200W
+- 类型：长期价格结构
+- 作用：识别价格相对长期均值的周期位置
+- 价值：核心长期成本锚
 
-### 3. NUPL
+### 3. Supply in Profit / Supply in Loss
 - 类型：链上盈亏结构
-- 作用：识别市场整体悲观/投降/低盈亏区域
+- 作用：识别市场整体盈亏供给是否进入悲观/投降区
 - 价值：核心盈亏结构锚
 
 ---
@@ -38,47 +38,41 @@
 
 ## 辅助指标（增强判断力）
 
-### 7. Fear & Greed Index
+### 7. Puell Multiple
+- 类型：矿工收入周期
+- 用途：作为辅助证据增强置信度，不作为核心指标
+
+### 8. Fear & Greed Index
 - 类型：市场情绪
 - 用途：识别极端恐惧/贪婪
-- 说明：适合作为辅助确认，不应进入核心三角
 
-### 8. Funding Rate
+### 9. Funding Rate
 - 类型：衍生品情绪
 - 用途：识别杠杆情绪极端化
 
-### 9. SOPR
+### 10. SOPR
 - 类型：链上行为
 - 用途：观察链上获利/止损行为变化
 
-### 10. Reserve Risk
+### 11. Reserve Risk
 - 类型：长期持有者行为
 - 用途：评估长期持有者信心与风险回报关系
 
-### 11. Exchange Netflow
+### 12. Exchange Netflow
 - 类型：资金流
 - 用途：观察交易所净流入流出
 
-### 12. ETF Net Flow
+### 13. ETF Net Flow
 - 类型：机构资金
 - 用途：观察现货 ETF 资金强弱
 
-### 13. Stablecoin Supply Ratio
+### 14. Stablecoin Supply Ratio
 - 类型：流动性代理
 - 用途：观察稳定币购买力背景
 
-### 14. Options Skew / IV Percentile
+### 15. Options Skew / IV Percentile
 - 类型：期权情绪
 - 用途：观察尾部风险定价与极端情绪
-
----
-
-## 宏观/结构层（后续）
-
-### 15. BTC Dominance
-### 16. ETH/BTC Relative Strength
-### 17. Macro Liquidity Proxy
-### 18. Altcoin Market Heat
 
 ---
 
@@ -89,15 +83,15 @@
 - Price / ATH / Drawdown
 
 ### v0.2
-- Puell Multiple
-- 延续 Price / ATH / Drawdown
+- SMA200W
+- 形成双核心（MVRV + SMA200W）
 
 ### v0.3
-- NUPL
+- Supply in Profit / Supply in Loss
 - 形成核心三角
 
 ### MVP
-- 引入 Fear & Greed / Funding / SOPR 等辅助指标
+- 引入 Puell / Fear & Greed / Funding / SOPR 等辅助指标
 
 ---
 
@@ -105,7 +99,7 @@
 
 1. 核心三指标优先保证“正确”而不是“容易实现”
 2. 背景指标不冒充核心证据
-3. 情绪指标不喧宾夺主
+3. 辅助指标用于增强置信度，不替代核心证据
 4. 单指标不下最终结论
 5. 每新增一个指标，都要回答：
    - 它解决了什么盲区？
