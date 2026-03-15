@@ -10,7 +10,7 @@ importers:
 
   apps/cli:
     dependencies:
-      '@crypto/core':
+      '@kairos/core':
         specifier: workspace:*
         version: link:../../packages/core
       chalk:

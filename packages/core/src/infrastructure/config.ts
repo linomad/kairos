@@ -81,53 +81,53 @@ function loadFileConfig(configPath: string): z.infer<typeof FileConfigSchema> {
 export function loadConfig(): AppConfig {
   loadDotenv();
 
-  const defaultConfigPath = path.join(homedir(), ".crypto-cli", "config.json");
-  const configPath = expandHomeDir(process.env.CRYPTO_CLI_CONFIG_PATH ?? defaultConfigPath);
+  const defaultConfigPath = path.join(homedir(), ".kairos", "config.json");
+  const configPath = expandHomeDir(process.env.KAIROS_CONFIG_PATH ?? defaultConfigPath);
 
   const fileConfig = loadFileConfig(configPath);
 
   const merged = {
-    cacheDir: expandHomeDir(process.env.CRYPTO_CLI_CACHE_DIR ?? fileConfig.cacheDir ?? path.join(homedir(), ".crypto-cli", "cache")),
+    cacheDir: expandHomeDir(process.env.KAIROS_CACHE_DIR ?? fileConfig.cacheDir ?? path.join(homedir(), ".kairos", "cache")),
     requestTimeoutMs: Number(
-      process.env.CRYPTO_CLI_REQUEST_TIMEOUT_MS ?? fileConfig.requestTimeoutMs ?? 10_000
+      process.env.KAIROS_REQUEST_TIMEOUT_MS ?? fileConfig.requestTimeoutMs ?? 10_000
     ),
     endpoints: {
       coingeckoBaseUrl:
-        process.env.CRYPTO_CLI_COINGECKO_BASE_URL ??
+        process.env.KAIROS_COINGECKO_BASE_URL ??
         fileConfig.endpoints?.coingeckoBaseUrl ??
         "https://api.coingecko.com/api/v3",
       bgeometricsBaseUrl:
-        process.env.CRYPTO_CLI_BGEOMETRICS_BASE_URL ??
+        process.env.KAIROS_BGEOMETRICS_BASE_URL ??
         fileConfig.endpoints?.bgeometricsBaseUrl ??
         "https://bitcoin-data.com",
       binanceBaseUrl:
-        process.env.CRYPTO_CLI_BINANCE_BASE_URL ??
+        process.env.KAIROS_BINANCE_BASE_URL ??
         fileConfig.endpoints?.binanceBaseUrl ??
         "https://api.binance.com"
     },
     freshness: {
-      priceHours: Number(process.env.CRYPTO_CLI_PRICE_FRESH_HOURS ?? fileConfig.freshness?.priceHours ?? 1),
-      athHours: Number(process.env.CRYPTO_CLI_ATH_FRESH_HOURS ?? fileConfig.freshness?.athHours ?? 24 * 7),
+      priceHours: Number(process.env.KAIROS_PRICE_FRESH_HOURS ?? fileConfig.freshness?.priceHours ?? 1),
+      athHours: Number(process.env.KAIROS_ATH_FRESH_HOURS ?? fileConfig.freshness?.athHours ?? 24 * 7),
       mvrvCacheFirstHours: Number(
-        process.env.CRYPTO_CLI_MVRV_CACHE_FIRST_HOURS ?? fileConfig.freshness?.mvrvCacheFirstHours ?? 24
+        process.env.KAIROS_MVRV_CACHE_FIRST_HOURS ?? fileConfig.freshness?.mvrvCacheFirstHours ?? 24
       ),
-      mvrvHours: Number(process.env.CRYPTO_CLI_MVRV_FRESH_HOURS ?? fileConfig.freshness?.mvrvHours ?? 72),
-      mvrvMaxHours: Number(process.env.CRYPTO_CLI_MVRV_MAX_HOURS ?? fileConfig.freshness?.mvrvMaxHours ?? 24 * 7),
+      mvrvHours: Number(process.env.KAIROS_MVRV_FRESH_HOURS ?? fileConfig.freshness?.mvrvHours ?? 72),
+      mvrvMaxHours: Number(process.env.KAIROS_MVRV_MAX_HOURS ?? fileConfig.freshness?.mvrvMaxHours ?? 24 * 7),
       sma200wCacheFirstHours: Number(
-        process.env.CRYPTO_CLI_SMA200W_CACHE_FIRST_HOURS ?? fileConfig.freshness?.sma200wCacheFirstHours ?? 24
+        process.env.KAIROS_SMA200W_CACHE_FIRST_HOURS ?? fileConfig.freshness?.sma200wCacheFirstHours ?? 24
       ),
-      sma200wHours: Number(process.env.CRYPTO_CLI_SMA200W_FRESH_HOURS ?? fileConfig.freshness?.sma200wHours ?? 48),
+      sma200wHours: Number(process.env.KAIROS_SMA200W_FRESH_HOURS ?? fileConfig.freshness?.sma200wHours ?? 48),
       supplyCacheFirstHours: Number(
-        process.env.CRYPTO_CLI_SUPPLY_CACHE_FIRST_HOURS ?? fileConfig.freshness?.supplyCacheFirstHours ?? 24
+        process.env.KAIROS_SUPPLY_CACHE_FIRST_HOURS ?? fileConfig.freshness?.supplyCacheFirstHours ?? 24
       ),
       supplyHours: Number(
-        process.env.CRYPTO_CLI_SUPPLY_FRESH_HOURS ?? fileConfig.freshness?.supplyHours ?? 72
+        process.env.KAIROS_SUPPLY_FRESH_HOURS ?? fileConfig.freshness?.supplyHours ?? 72
       ),
       supplyMaxHours: Number(
-        process.env.CRYPTO_CLI_SUPPLY_MAX_HOURS ?? fileConfig.freshness?.supplyMaxHours ?? 24 * 7
+        process.env.KAIROS_SUPPLY_MAX_HOURS ?? fileConfig.freshness?.supplyMaxHours ?? 24 * 7
       ),
       supplyTrendWindowDays: Number(
-        process.env.CRYPTO_CLI_SUPPLY_TREND_WINDOW_DAYS ?? fileConfig.freshness?.supplyTrendWindowDays ?? 30
+        process.env.KAIROS_SUPPLY_TREND_WINDOW_DAYS ?? fileConfig.freshness?.supplyTrendWindowDays ?? 30
       )
     }
   };

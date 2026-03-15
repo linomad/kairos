@@ -13,7 +13,7 @@ import {
   type MetricsResult,
   type ProvidersCheckResult,
   type SingleMetricResult
-} from "@crypto/core";
+} from "@kairos/core";
 
 import {
   renderAnalyzeText,
@@ -128,8 +128,8 @@ export async function runCli(
   const program = new Command();
 
   program
-    .name("crypto")
-    .description("Crypto analysis CLI")
+    .name("kairos")
+    .description("Signal-driven crypto timing engine for identifying market kairos.")
     .showHelpAfterError()
     .exitOverride();
 
@@ -199,7 +199,7 @@ export async function runCli(
     );
 
   try {
-    await program.parseAsync(["node", "crypto", ...argv], { from: "node" });
+    await program.parseAsync(["node", "kairos", ...argv], { from: "node" });
     return 0;
   } catch (error) {
     if (error instanceof CommanderError) {

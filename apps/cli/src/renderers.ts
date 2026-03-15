@@ -5,7 +5,7 @@ import type {
   MetricsResult,
   ProvidersCheckResult,
   SingleMetricResult
-} from "@crypto/core";
+} from "@kairos/core";
 
 function formatMetric(metric: MetricSnapshot): string {
   const staleSuffix = metric.stale ? " (stale)" : "";

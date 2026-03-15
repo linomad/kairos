@@ -26,9 +26,9 @@ v0.1 的目标不是做成完整产品，而是验证以下 4 件事：
 - Drawdown from ATH
 
 ### 4. 命令范围
-- `crypto analyze --asset BTC`
-- `crypto metrics --asset BTC`
-- `crypto metric mvrv --asset BTC`
+- `kairos analyze --asset BTC`
+- `kairos metrics --asset BTC`
+- `kairos metric mvrv --asset BTC`
 
 ### 5. 输出范围
 - 默认终端文本输出
@@ -71,7 +71,7 @@ v0.1 的目标不是做成完整产品，而是验证以下 4 件事：
 
 满足以下条件，可视为 v0.1 完成：
 
-1. `crypto analyze --asset BTC` 能稳定输出结果
+1. `kairos analyze --asset BTC` 能稳定输出结果
 2. MVRV 与背景指标具备数据来源、时间戳、解释信息
 3. provider 失败时系统能合理降级
 4. 结论不是黑盒，支持与反对证据可追溯

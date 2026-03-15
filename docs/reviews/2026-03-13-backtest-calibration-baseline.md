@@ -3,7 +3,7 @@
 ## 执行命令
 
 ```bash
-pnpm --filter @crypto/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-03-12 --json
+pnpm --filter @kairos/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-03-12 --json
 ```
 
 ## 基线结果摘要

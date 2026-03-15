@@ -1,4 +1,13 @@
-# crypto-cli
+# Kairos
+
+> Find the moment that matters.
+
+Signal-driven crypto timing engine for identifying market kairos.
+
+## 命名与寓意
+
+- `Kairos`：源自古希腊语，指“决定性的关键时刻”
+- 含义：交易关键不在于时间流逝，而在于识别并把握市场发出的关键节点
 
 一个面向加密货币研究与决策辅助场景的 CLI 工具。
 
@@ -43,9 +52,9 @@
 ```bash
 pnpm install
 pnpm -r test
-pnpm --filter @crypto/cli dev analyze --asset BTC --json
-pnpm --filter @crypto/cli dev providers check --json
-pnpm --filter @crypto/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-03-12 --json
+pnpm --filter @kairos/cli dev analyze --asset BTC --json
+pnpm --filter @kairos/cli dev providers check --json
+pnpm --filter @kairos/cli dev backtest --asset BTC --from 2018-01-01 --to 2026-03-12 --json
 ```
 
 ## 项目定位

@@ -11,7 +11,7 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"],
     "paths": {
-      "@crypto/core": ["packages/core/src/index.ts"]
+      "@kairos/core": ["packages/core/src/index.ts"]
     }
   }
 }

@@ -11,7 +11,7 @@ import type { PriceAthProvider, MvrvProvider } from "../src/infrastructure/provi
 const createdDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "crypto-cli-test-"));
+  const dir = await mkdtemp(join(tmpdir(), "kairos-test-"));
   createdDirs.push(dir);
   return dir;
 }

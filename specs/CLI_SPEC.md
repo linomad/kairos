@@ -15,9 +15,9 @@
 
 ## 建议命令名
 
-优先候选：`crypto-cli`
+优先候选：`kairos`
 
-开发阶段可先内部使用更短别名：`crypto`
+默认命令名：`kairos`
 
 ---
 
@@ -28,8 +28,8 @@
 ### 示例
 
 ```bash
-crypto analyze --asset BTC
-crypto analyze --json
+kairos analyze --asset BTC
+kairos analyze --json
 ```
 
 ### 输出字段（建议）
@@ -56,8 +56,8 @@ crypto analyze --json
 ### 示例
 
 ```bash
-crypto metrics --asset BTC
-crypto metrics --json
+kairos metrics --asset BTC
+kairos metrics --json
 ```
 
 ---
@@ -69,10 +69,10 @@ crypto metrics --json
 ### 示例
 
 ```bash
-crypto metric MVRV --asset BTC
-crypto metric SMA200W --asset BTC
-crypto metric ma200w --asset BTC
-crypto metric drawdown --asset BTC
+kairos metric MVRV --asset BTC
+kairos metric SMA200W --asset BTC
+kairos metric ma200w --asset BTC
+kairos metric drawdown --asset BTC
 ```
 
 ---
@@ -84,7 +84,7 @@ crypto metric drawdown --asset BTC
 ### 示例
 
 ```bash
-crypto providers check
+kairos providers check
 ```
 
 ---
@@ -96,8 +96,8 @@ crypto providers check
 ### 示例
 
 ```bash
-crypto backtest --asset BTC --from 2018-01-01 --to 2026-03-12
-crypto backtest --asset BTC --from 2020-01-01 --to 2020-12-31 --profile v0.3 --json
+kairos backtest --asset BTC --from 2018-01-01 --to 2026-03-12
+kairos backtest --asset BTC --from 2020-01-01 --to 2020-12-31 --profile v0.3 --json
 ```
 
 ---
@@ -111,9 +111,9 @@ crypto backtest --asset BTC --from 2020-01-01 --to 2020-12-31 --profile v0.3 --j
 以下示例仅用于未来规划，不代表当前可执行：
 
 ```bash
-crypto report --asset BTC --format markdown
-crypto providers list
-crypto config show
+kairos report --asset BTC --format markdown
+kairos providers list
+kairos config show
 ```
 
 ---

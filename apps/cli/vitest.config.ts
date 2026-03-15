@@ -11,7 +11,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@crypto/core": path.resolve(rootDir, "../../packages/core/src/index.ts")
+      "@kairos/core": path.resolve(rootDir, "../../packages/core/src/index.ts")
     }
   }
 });

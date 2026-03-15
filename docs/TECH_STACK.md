@@ -2,7 +2,7 @@
 
 ## 结论
 
-对于 `crypto-cli` 这个项目，当前最推荐的主技术栈是：
+对于 `kairos` 这个项目，当前最推荐的主技术栈是：
 
 - **TypeScript**
 - **Node.js**
@@ -67,7 +67,7 @@ TypeScript 非常适合这种结构，因为它天然支持：
 
 ### 3. 适合这个项目的结构：adapter + rules + reporting
 
-`crypto-cli` 本质上不是一个高性能计算程序，而是一个：
+`kairos` 本质上不是一个高性能计算程序，而是一个：
 - 数据采集系统
 - 指标计算系统
 - 规则判断系统
@@ -229,7 +229,7 @@ Rust 不仅不能优先解决这些问题，反而可能放大早期开发成本
 ### 当前阶段（单仓库起步）
 
 ```text
-crypto-cli/
+kairos/
   docs/
   specs/
   src/
@@ -239,7 +239,7 @@ crypto-cli/
 ### 后续建议演化为
 
 ```text
-crypto-cli/
+kairos/
   apps/
     cli/
     api/
@@ -361,7 +361,7 @@ crypto-cli/
 
 ## 九、最终结论
 
-对于 `crypto-cli` 这个项目：
+对于 `kairos` 这个项目：
 
 > **TypeScript 不是因为“最酷”才被选中，**
 > **而是因为它最符合这个项目从 CLI 走向核心包、backend 和 frontend 的长期演化路径。**
